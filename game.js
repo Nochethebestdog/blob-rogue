@@ -2,7 +2,13 @@
 // Loaded as a classic script (so double-clicking index.html works) that pulls Three.js from a CDN.
 const THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
 
-import(THREE_URL).then((THREE) => {
+// The single-file build (blob-rogue.html) embeds Three.js in a text script so it works offline.
+const inlinedThree = document.getElementById("three-src");
+const threeSource = inlinedThree
+  ? URL.createObjectURL(new Blob([inlinedThree.textContent], { type: "text/javascript" }))
+  : THREE_URL;
+
+import(threeSource).then((THREE) => {
   const canvas = document.getElementById("game");
   const $ = (id) => document.getElementById(id);
 
