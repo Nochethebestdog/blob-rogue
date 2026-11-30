@@ -50,3 +50,13 @@ game.js      all game logic (input, spawning, combat, upgrades) + Three.js 3D re
 - Sound effects and music
 - Different starting blob "species" with unique abilities
 - Absorbing blobs smaller than you just by touching them
+
+## Making a release
+
+Releases are automated with GitHub Actions (`.github/workflows/release.yml`):
+
+- **Push a version tag** to build `blob-rogue.html` and publish it as a release:
+  ```
+  git tag v1.1.0 && git push origin v1.1.0
+  ```
+- **Or** go to **Actions → Release → Run workflow** and type an existing tag (for example `v1.0.0`).
