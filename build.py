@@ -1,4 +1,4 @@
-"""Bundle index.html, style.css, game.js and Three.js into one offline file: blob-rogue.html.
+"""Bundle index.html, style.css, game.js and Three.js into one offline file: bloblike.html.
 
 Usage: python3 build.py [path/to/three.module.min.js]
 Without a path, Three.js is downloaded from the CDN.
@@ -28,6 +28,6 @@ html = html.replace(
     f'<script type="text/plain" id="three-src">{three}</script>\n  <script>\n{game}</script>',
 )
 
-out = ROOT / "blob-rogue.html"
+out = ROOT / "bloblike.html"
 out.write_text(html, encoding="utf-8")
 print(f"Wrote {out} ({out.stat().st_size // 1024} KB)")

@@ -1,8 +1,7 @@
-// Blob Rogue 3D - squish blobs, slurp juice, get big.
+// Bloblike - a squishy 3D blob roguelike. Squish blobs, slurp their juice, get big.
 // Loaded as a classic script (so double-clicking index.html works) that pulls Three.js from a CDN.
 const THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
-
-// The single-file build (blob-rogue.html) embeds Three.js in a text script so it works offline.
+// The single-file build (bloblike.html) embeds Three.js in a text script so it works offline.
 const inlinedThree = document.getElementById("three-src");
 const threeSource = inlinedThree
   ? URL.createObjectURL(new Blob([inlinedThree.textContent], { type: "text/javascript" }))
@@ -16,21 +15,35 @@ import(threeSource).then((THREE) => {
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  // Game logic runs on a 2D plane (x, y); the 3D scene maps that to (x, height, y).
+  const dist3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  // Game logic: (x, y) is the ground plane and z is height. Three.js maps that to (x, z, y).
+
+  function mulberry32(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
 
   // ---------- Input ----------
   const keys = {};
   const mouse = { nx: 0, ny: 0, down: false };
+  let jumpBuffer = 0;
   addEventListener("keydown", (e) => {
-    keys[e.key.toLowerCase()] = true;
+    const k = e.key.toLowerCase();
+    keys[k] = true;
     if (state && state.mode === "levelup" && ["1", "2", "3"].includes(e.key)) pickUpgrade(+e.key - 1);
-    if (e.key.toLowerCase() === "p" && state && (state.mode === "play" || state.mode === "paused")) {
+    if (k === "p" && state && (state.mode === "play" || state.mode === "paused")) {
       state.mode = state.mode === "play" ? "paused" : "play";
       $("paused").classList.toggle("hidden", state.mode !== "paused");
     }
-    if (e.key === " ") e.preventDefault();
+    if (k === " " && !e.repeat) jumpBuffer = 0.15;
+    if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
   });
   addEventListener("keyup", (e) => (keys[e.key.toLowerCase()] = false));
+  addEventListener("blur", () => { for (const k in keys) keys[k] = false; mouse.down = false; });
   canvas.addEventListener("mousemove", (e) => {
     mouse.nx = (e.clientX / innerWidth) * 2 - 1;
     mouse.ny = -(e.clientY / innerHeight) * 2 + 1;
@@ -38,47 +51,25 @@ import(threeSource).then((THREE) => {
   canvas.addEventListener("mousedown", () => (mouse.down = true));
   addEventListener("mouseup", () => (mouse.down = false));
 
-  // ---------- Three.js setup ----------
+  // ---------- Renderer / scene ----------
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
+  const HAZE = "#cde7ef";
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#16201a");
-  scene.fog = new THREE.Fog("#16201a", 900, 2200);
+  scene.background = new THREE.Color(HAZE);
+  scene.fog = new THREE.Fog(HAZE, 1500, 3500);
+  const camera = new THREE.PerspectiveCamera(50, 1, 1, 15000);
 
-  const camera = new THREE.PerspectiveCamera(50, 1, 1, 6000);
-
-  scene.add(new THREE.HemisphereLight("#d8ffe0", "#203020", 1.4));
-  const sun = new THREE.DirectionalLight("#ffffff", 2.2);
+  scene.add(new THREE.HemisphereLight("#e6f6ff", "#4a6b35", 1.3));
+  const sun = new THREE.DirectionalLight("#fff3dc", 2.4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -900, right: 900, top: 900, bottom: -900, near: 10, far: 2000 });
+  sun.shadow.bias = -0.0005;
+  Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 10, far: 3000 });
   scene.add(sun, sun.target);
-
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(WORLD.w, WORLD.h),
-    new THREE.MeshStandardMaterial({ color: "#1f3326", roughness: 0.95 })
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.set(WORLD.w / 2, 0, WORLD.h / 2);
-  ground.receiveShadow = true;
-  scene.add(ground);
-
-  const grid = new THREE.GridHelper(WORLD.w, WORLD.w / 80, "#2c4a36", "#2c4a36");
-  grid.position.set(WORLD.w / 2, 0.5, WORLD.h / 2);
-  scene.add(grid);
-
-  const wallMat = new THREE.MeshStandardMaterial({ color: "#ff6b6b", transparent: true, opacity: 0.5 });
-  for (const [x, z, w, d] of [
-    [WORLD.w / 2, 0, WORLD.w, 12], [WORLD.w / 2, WORLD.h, WORLD.w, 12],
-    [0, WORLD.h / 2, 12, WORLD.h], [WORLD.w, WORLD.h / 2, 12, WORLD.h],
-  ]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 30, d), wallMat);
-    wall.position.set(x, 15, z);
-    scene.add(wall);
-  }
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight, false);
@@ -90,39 +81,328 @@ import(threeSource).then((THREE) => {
   addEventListener("resize", resize);
   resize();
 
-  // ---------- Blob meshes ----------
+  const dummy = new THREE.Object3D();
+  const tmpColor = new THREE.Color();
+  const CX = WORLD.w / 2, CY = WORLD.h / 2;
+
+  // ---------- Background: sky, mountains, clouds, water ----------
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(12000, 32, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THREE.Color("#3f8fdc") }, bottom: { value: new THREE.Color(HAZE) } },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform vec3 top; uniform vec3 bottom; varying vec3 vDir;
+        void main() {
+          gl_FragColor = vec4(mix(bottom, top, smoothstep(0.0, 0.45, vDir.y)), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    })
+  );
+  sky.frustumCulled = false;
+  sky.renderOrder = -1;
+  scene.add(sky);
+
+  const bgRng = mulberry32(7);
+  const mountainMats = ["#86aeb0", "#7aa2a6", "#93b9b8"].map(
+    (c) => new THREE.MeshStandardMaterial({ color: c, flatShading: true, fog: false, roughness: 1 })
+  );
+  const snowMat = new THREE.MeshStandardMaterial({ color: "#f4fbff", flatShading: true, fog: false });
+  for (let i = 0; i < 46; i++) {
+    const a = (i / 46) * Math.PI * 2 + bgRng() * 0.1;
+    const R = 6200 + bgRng() * 1600, h = 600 + bgRng() * 900, w = 900 + bgRng() * 900;
+    const m = new THREE.Mesh(new THREE.ConeGeometry(w, h, 7), mountainMats[i % 3]);
+    m.position.set(CX + Math.cos(a) * R, h / 2 - 40, CY + Math.sin(a) * R);
+    m.rotation.y = bgRng() * 6;
+    scene.add(m);
+    if (h > 1100) {
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(w * 0.28, h * 0.28, 7), snowMat);
+      cap.position.set(m.position.x, h - 40 - h * 0.14 + 2, m.position.z);
+      cap.rotation.y = m.rotation.y;
+      cap.scale.setScalar(1.02);
+      scene.add(cap);
+    }
+  }
+
+  const cloudMat = new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#dfeaf0", emissiveIntensity: 0.5, flatShading: true, fog: false });
+  const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
+  const clouds = [];
+  for (let i = 0; i < 18; i++) {
+    const g = new THREE.Group();
+    for (let j = 0, n = 4 + Math.floor(bgRng() * 4); j < n; j++) {
+      const puff = new THREE.Mesh(cloudGeo, cloudMat);
+      const s = 140 + bgRng() * 160;
+      puff.scale.set(s, s * 0.6, s);
+      puff.position.set((j - n / 2) * 150 + bgRng() * 60, bgRng() * 60, bgRng() * 120);
+      g.add(puff);
+    }
+    const a = bgRng() * Math.PI * 2, R = 1500 + bgRng() * 4500;
+    g.position.set(CX + Math.cos(a) * R, 1600 + bgRng() * 800, CY + Math.sin(a) * R);
+    scene.add(g);
+    clouds.push(g);
+  }
+
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(40000, 40000),
+    new THREE.MeshStandardMaterial({ color: "#2e86b5", roughness: 0.15, metalness: 0.2 })
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(CX, -30, CY);
+  scene.add(water);
+
+  // ---------- Island (the arena floor) ----------
+  function makeGrassTexture() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const g = c.getContext("2d");
+    g.fillStyle = "#4f8f3a";
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 3500; i++) {
+      const x = Math.random() * 256, y = Math.random() * 256;
+      g.strokeStyle = `hsl(${95 + Math.random() * 25}, 50%, ${30 + Math.random() * 22}%)`;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + rand(-2, 2), y - rand(3, 8)); g.stroke();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }
+  const ISLAND_PAD = 300;
+  const grassTex = makeGrassTexture();
+  grassTex.repeat.set((WORLD.w + ISLAND_PAD * 2) / 160, (WORLD.h + ISLAND_PAD * 2) / 160);
+  const dirtMat = new THREE.MeshStandardMaterial({ color: "#6b4f33", roughness: 1 });
+  const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 });
+  const island = new THREE.Mesh(
+    new THREE.BoxGeometry(WORLD.w + ISLAND_PAD * 2, 80, WORLD.h + ISLAND_PAD * 2),
+    [dirtMat, dirtMat, grassMat, dirtMat, dirtMat, dirtMat]
+  );
+  island.position.set(CX, -40, CY);
+  island.receiveShadow = true;
+  scene.add(island);
+
+  // ---------- Map obstacles ----------
+  // Obstacles are solid for blobs, goo and spit. Shapes: circle {x, y, r} or box {x, y, hw, hh}.
+  const obstacles = [];
+  const mapRng = mulberry32(1337);
+  const mr = (a, b) => a + mapRng() * (b - a);
+
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+  const rockMats = ["#8b8f8a", "#7d8580", "#9a9b93"].map((c) => new THREE.MeshStandardMaterial({ color: c, flatShading: true, roughness: 0.9 }));
+  const stemMat = new THREE.MeshStandardMaterial({ color: "#f1e6cf", roughness: 0.8 });
+  const capMats = ["#e74c3c", "#9b59b6", "#e67e22"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }));
+  const dotMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.6 });
+  const crystalMat = new THREE.MeshStandardMaterial({ color: "#7fe7ff", emissive: "#1b6f8a", roughness: 0.1, metalness: 0.2, flatShading: true });
+  const wallMat = new THREE.MeshStandardMaterial({ color: "#a39887", roughness: 0.95 });
+
+  function solid(mesh) { mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); return mesh; }
+
+  function addRock(x, y, r) {
+    const m = solid(new THREE.Mesh(rockGeo, rockMats[Math.floor(mr(0, 3))]));
+    m.scale.set(r, r * mr(0.55, 0.9), r);
+    m.position.set(x, r * 0.25, y);
+    m.rotation.set(mr(0, 0.4), mr(0, 6), mr(0, 0.4));
+    obstacles.push({ kind: "circle", x, y, r: r * 0.92, reach: r });
+  }
+  function addMushroom(x, y, capR) {
+    const stemH = capR * 0.9;
+    const stem = solid(new THREE.Mesh(new THREE.CylinderGeometry(capR * 0.22, capR * 0.3, stemH, 10), stemMat));
+    stem.position.set(x, stemH / 2, y);
+    const cap = solid(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), capMats[Math.floor(mr(0, 3))]));
+    cap.scale.set(capR, capR * 0.6, capR);
+    cap.position.set(x, stemH * 0.92, y);
+    for (let i = 0; i < 6; i++) {
+      const a = mr(0, Math.PI * 2), t = mr(0.3, 1.1);
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(capR * 0.1, 8, 6), dotMat);
+      dot.position.set(x + Math.sin(t) * Math.cos(a) * capR * 0.97, stemH * 0.92 + Math.cos(t) * capR * 0.58, y + Math.sin(t) * Math.sin(a) * capR * 0.97);
+      scene.add(dot);
+    }
+    obstacles.push({ kind: "circle", x, y, r: capR * 0.6, reach: capR });
+  }
+  function addCrystal(x, y, r) {
+    for (let i = 0; i < 4; i++) {
+      const h = r * mr(1.2, 2.6), w = r * mr(0.25, 0.4);
+      const c = solid(new THREE.Mesh(new THREE.ConeGeometry(1, 1, 6), crystalMat));
+      c.scale.set(w, h, w);
+      c.position.set(x + mr(-r, r) * 0.4, h / 2 - 4, y + mr(-r, r) * 0.4);
+      c.rotation.set(mr(-0.35, 0.35), mr(0, 6), mr(-0.35, 0.35));
+    }
+    obstacles.push({ kind: "circle", x, y, r: r * 0.8, reach: r });
+  }
+  function addWall(x, y, w, d) {
+    const m = solid(new THREE.Mesh(new THREE.BoxGeometry(w, 70, d), wallMat));
+    m.position.set(x, 35, y);
+    obstacles.push({ kind: "box", x, y, hw: w / 2, hh: d / 2, reach: Math.max(w, d) / 2 });
+  }
+
+  const placed = [];
+  function tryPlace(r, build) {
+    for (let t = 0; t < 40; t++) {
+      const x = mr(0, WORLD.w), y = mr(0, WORLD.h);
+      if (Math.hypot(x - CX, y - CY) < r + 260) continue;
+      if (x < r + 120 || y < r + 120 || x > WORLD.w - r - 120 || y > WORLD.h - r - 120) continue;
+      if (!placed.every((p) => Math.hypot(p.x - x, p.y - y) > p.r + r + 80)) continue;
+      placed.push({ x, y, r });
+      build(x, y);
+      return;
+    }
+  }
+  for (let i = 0; i < 10; i++) {
+    const len = mr(220, 420), horiz = mapRng() < 0.5;
+    tryPlace(len / 2, (x, y) => addWall(x, y, horiz ? len : 40, horiz ? 40 : len));
+  }
+  for (let i = 0; i < 40; i++) { const r = mr(35, 90); tryPlace(r, (x, y) => addRock(x, y, r)); }
+  for (let i = 0; i < 22; i++) { const r = mr(40, 65); tryPlace(r, (x, y) => addMushroom(x, y, r)); }
+  for (let i = 0; i < 12; i++) { const r = mr(28, 45); tryPlace(r, (x, y) => addCrystal(x, y, r)); }
+
+  // Border of big rocks around the edge of the arena (visual; the edge itself is a physics wall).
+  {
+    const spots = [];
+    for (let s = 0; s <= WORLD.w; s += 100) spots.push([s, -70], [s, WORLD.h + 70]);
+    for (let s = 100; s < WORLD.h; s += 100) spots.push([-70, s], [WORLD.w + 70, s]);
+    const border = new THREE.InstancedMesh(rockGeo, rockMats[0], spots.length);
+    border.castShadow = border.receiveShadow = true;
+    spots.forEach(([x, y], i) => {
+      const r = mr(65, 105);
+      dummy.position.set(x + mr(-15, 15), r * 0.2, y + mr(-15, 15));
+      dummy.rotation.set(mr(0, 0.5), mr(0, 6), mr(0, 0.5));
+      dummy.scale.set(r, r * mr(0.6, 1), r);
+      dummy.updateMatrix();
+      border.setMatrixAt(i, dummy.matrix);
+      border.setColorAt(i, tmpColor.setHSL(0.3, 0.04, mr(0.42, 0.58)));
+    });
+    scene.add(border);
+  }
+
+  // Grass tufts and flowers (decoration only).
+  {
+    const tuftGeo = new THREE.ConeGeometry(4, 18, 4);
+    tuftGeo.translate(0, 9, 0);
+    const tufts = new THREE.InstancedMesh(tuftGeo, new THREE.MeshStandardMaterial({ flatShading: true }), 2500);
+    for (let i = 0; i < 2500; i++) {
+      dummy.position.set(mr(0, WORLD.w), 0, mr(0, WORLD.h));
+      dummy.rotation.set(0, mr(0, 6), 0);
+      dummy.scale.setScalar(mr(0.7, 1.5));
+      dummy.updateMatrix();
+      tufts.setMatrixAt(i, dummy.matrix);
+      tufts.setColorAt(i, tmpColor.setHSL(mr(0.22, 0.32), 0.55, mr(0.25, 0.4)));
+    }
+    scene.add(tufts);
+    const flowerGeo = new THREE.SphereGeometry(5, 6, 4);
+    flowerGeo.translate(0, 6, 0);
+    const flowers = new THREE.InstancedMesh(flowerGeo, new THREE.MeshStandardMaterial({ emissive: "#222222" }), 500);
+    const petals = ["#ffffff", "#ffd93d", "#ff8fc7", "#b9a4ff"];
+    for (let i = 0; i < 500; i++) {
+      dummy.position.set(mr(0, WORLD.w), 0, mr(0, WORLD.h));
+      dummy.scale.setScalar(mr(0.7, 1.2));
+      dummy.updateMatrix();
+      flowers.setMatrixAt(i, dummy.matrix);
+      flowers.setColorAt(i, tmpColor.set(petals[Math.floor(mr(0, 4))]));
+    }
+    scene.add(flowers);
+  }
+
+  // Distance from (x, y) to an obstacle's surface plus the outward normal at the closest point.
+  function obstacleSurface(o, x, y) {
+    if (o.kind === "circle") {
+      const dx = x - o.x, dy = y - o.y, L = Math.hypot(dx, dy) || 1e-6;
+      return { d: L - o.r, nx: dx / L, ny: dy / L };
+    }
+    const cx = clamp(x, o.x - o.hw, o.x + o.hw), cy = clamp(y, o.y - o.hh, o.y + o.hh);
+    const dx = x - cx, dy = y - cy, L = Math.hypot(dx, dy);
+    if (L > 0) return { d: L, nx: dx / L, ny: dy / L };
+    const px = o.hw - Math.abs(x - o.x), py = o.hh - Math.abs(y - o.y);
+    return px < py ? { d: -px, nx: Math.sign(x - o.x) || 1, ny: 0 } : { d: -py, nx: 0, ny: Math.sign(y - o.y) || 1 };
+  }
+  const near = (o, x, y, pad) => Math.abs(o.x - x) < o.reach + pad && Math.abs(o.y - y) < o.reach + pad;
+  const insideObstacle = (x, y, pad) => obstacles.some((o) => near(o, x, y, pad) && obstacleSurface(o, x, y).d < pad);
+
+  // ---------- Squishy blob material ----------
+  // A vertex shader flattens the blob wherever it presses into a contact plane (ground, walls,
+  // other blobs) and bulges it outward a bit so it looks like it keeps its volume.
+  const MAX_PLANES = 6;
+  function makeSquishMaterial(color) {
+    const mat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15 });
+    const u = {
+      uPlanes: { value: Array.from({ length: MAX_PLANES }, () => new THREE.Vector4()) },
+      uPlaneCount: { value: 0 },
+      uCenter: { value: new THREE.Vector3() },
+      uBulge: { value: 0 },
+      uRadius: { value: 1 },
+    };
+    mat.userData.u = u;
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", `#include <common>
+uniform vec4 uPlanes[${MAX_PLANES}];
+uniform int uPlaneCount;
+uniform vec3 uCenter;
+uniform float uBulge;
+uniform float uRadius;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+{
+  vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  wp = uCenter + (wp - uCenter) * (1.0 + uBulge);
+  for (int i = 0; i < ${MAX_PLANES}; i++) {
+    if (i >= uPlaneCount) break;
+    float d = dot(uPlanes[i].xyz, wp) - uPlanes[i].w;
+    if (d < 0.0) {
+      wp -= uPlanes[i].xyz * d;
+      #ifndef FLAT_SHADED
+      vNormal = normalize(mix(vNormal, (viewMatrix * vec4(-uPlanes[i].xyz, 0.0)).xyz, clamp(-d / (uRadius * 0.15), 0.0, 1.0)));
+      #endif
+    }
+  }
+  transformed = (inverse(modelMatrix) * vec4(wp, 1.0)).xyz;
+}`);
+    };
+    mat.customProgramCacheKey = () => "squish";
+    return mat;
+  }
+
   const sphereGeo = new THREE.SphereGeometry(1, 32, 24);
   const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.3 });
   const pupilMat = new THREE.MeshStandardMaterial({ color: "#111111", roughness: 0.2 });
 
-  // Unit-size blob facing +X; scaled by radius. Body is a squashed sphere sitting on the ground.
+  // Unit-size blob centered on its group; the face (eyes) points along +X.
   function makeBlob(color) {
     const group = new THREE.Group();
-    const mat = new THREE.MeshPhysicalMaterial({
-      color, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15, emissive: "#000000",
-    });
+    const mat = makeSquishMaterial(color);
     const body = new THREE.Mesh(sphereGeo, mat);
     body.castShadow = true;
-    body.position.y = 0.8;
-    group.add(body);
+    const face = new THREE.Group();
     for (const s of [-1, 1]) {
       const eye = new THREE.Mesh(sphereGeo, eyeWhiteMat);
       eye.scale.setScalar(0.22);
-      eye.position.set(0.72, 1.15, s * 0.32);
+      eye.position.set(0.75, 0.38, s * 0.33);
       const pupil = new THREE.Mesh(sphereGeo, pupilMat);
       pupil.scale.setScalar(0.11);
-      pupil.position.set(0.9, 1.17, s * 0.32);
-      group.add(eye, pupil);
+      pupil.position.set(0.93, 0.4, s * 0.33);
+      face.add(eye, pupil);
     }
+    group.add(body, face);
     scene.add(group);
-    return { group, body, mat };
+    return { group, body, face, mat };
   }
 
-  function poseBlob(m, x, y, r, wobble, faceAngle) {
-    m.group.position.set(x, 0, y);
-    m.group.scale.setScalar(r);
-    m.group.rotation.y = -faceAngle;
-    m.body.scale.set(1 + Math.sin(wobble) * 0.07, 0.8 + Math.cos(wobble * 1.3) * 0.07, 1 + Math.cos(wobble) * 0.07);
+  function poseBlob(b, m, faceAngle) {
+    m.group.position.set(b.x, b.z, b.y);
+    m.group.scale.setScalar(b.r);
+    m.face.rotation.y = -faceAngle;
+    const u = m.mat.userData.u;
+    u.uCenter.value.set(b.x, b.z, b.y);
+    u.uRadius.value = b.r;
+    const cs = b.contacts.length > MAX_PLANES ? [...b.contacts].sort((p, q) => q.comp - p.comp).slice(0, MAX_PLANES) : b.contacts;
+    let squish = 0;
+    cs.forEach((c, i) => { u.uPlanes.value[i].set(c.nx, c.nu, c.nz, c.w); squish += c.comp; });
+    u.uPlaneCount.value = cs.length;
+    const bulge = Math.min(0.3, (squish / b.r) * 0.5);
+    u.uBulge.value = bulge;
+    m.face.scale.setScalar(1 + bulge);
   }
 
   function removeBlob(m) {
@@ -133,7 +413,7 @@ import(threeSource).then((THREE) => {
   // HP bars are sprites so they always face the camera.
   function makeHpBar() {
     const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#000000", opacity: 0.6, transparent: true, depthTest: false }));
-    const fg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#ff6b6b", depthTest: false }));
+    const fg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#ff4b4b", depthTest: false }));
     bg.center.set(0, 0.5); fg.center.set(0, 0.5);
     bg.renderOrder = 10; fg.renderOrder = 11;
     bg.visible = fg.visible = false;
@@ -141,9 +421,100 @@ import(threeSource).then((THREE) => {
     return { bg, fg };
   }
 
-  // ---------- Instanced pools for many small things ----------
-  const dummy = new THREE.Object3D();
-  const tmpColor = new THREE.Color();
+  // ---------- Physics ----------
+  // Blobs are springy spheres. Overlap with the ground, obstacles or other blobs pushes them
+  // apart with a spring, and each overlap becomes a contact plane the shader squishes against.
+  const PHYS = { gravity: 1700, groundK: 11000, groundDamp: 9, contactK: 9000, contactDamp: 6, wallK: 14000, wallDamp: 10, step: 1 / 120 };
+
+  function newBody(x, y, r) {
+    return { x, y, z: r, vx: 0, vy: 0, vz: 0, r, m: r * r, contacts: [], grounded: false, desX: 0, desY: 0, accel: 8 };
+  }
+
+  function addContact(b, nx, nu, nz, w, comp) { b.contacts.push({ nx, nu, nz, w, comp }); }
+
+  function pushFromSurface(b, nx, ny, d, h) {
+    const pen = b.r - d;
+    if (pen <= 0) return;
+    const a = (PHYS.wallK * pen / b.r) * h;
+    b.vx += nx * a; b.vy += ny * a;
+    const vn = b.vx * nx + b.vy * ny;
+    if (vn < 0) { const damp = vn * Math.min(1, PHYS.wallDamp * h); b.vx -= nx * damp; b.vy -= ny * damp; }
+    const maxPen = b.r * 0.5;
+    if (pen > maxPen) { b.x += nx * (pen - maxPen); b.y += ny * (pen - maxPen); }
+    const comp = Math.min(pen, maxPen);
+    addContact(b, nx, 0, ny, nx * b.x + ny * b.y - (b.r - comp), comp);
+  }
+
+  function physicsStep(bodies, h, onTouch) {
+    for (const b of bodies) {
+      b.contacts.length = 0;
+      b.grounded = false;
+      b.vz -= PHYS.gravity * h;
+      const pen = b.r - b.z;
+      if (pen > 0) {
+        b.grounded = true;
+        b.vz += (PHYS.groundK * pen / b.r) * h;
+        b.vz -= b.vz * Math.min(1, PHYS.groundDamp * h);
+        if (pen > b.r * 0.6) { b.z = b.r * 0.4; b.vz = Math.max(0, b.vz); }
+        addContact(b, 0, 1, 0, 0, Math.min(pen, b.r * 0.6));
+      }
+      const k = Math.min(1, (b.grounded ? b.accel : b.accel * 0.25) * h);
+      b.vx += (b.desX - b.vx) * k;
+      b.vy += (b.desY - b.vy) * k;
+      for (const o of obstacles) {
+        if (!near(o, b.x, b.y, b.r)) continue;
+        const s = obstacleSurface(o, b.x, b.y);
+        pushFromSurface(b, s.nx, s.ny, s.d, h);
+      }
+      pushFromSurface(b, 1, 0, b.x, h);
+      pushFromSurface(b, -1, 0, WORLD.w - b.x, h);
+      pushFromSurface(b, 0, 1, b.y, h);
+      pushFromSurface(b, 0, -1, WORLD.h - b.y, h);
+    }
+
+    for (let i = 0; i < bodies.length; i++) {
+      const a = bodies[i];
+      for (let j = i + 1; j < bodies.length; j++) {
+        const b = bodies[j];
+        const R = a.r + b.r;
+        const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        if (dx > R || dx < -R || dy > R || dy < -R) continue;
+        const d = Math.hypot(dx, dy, dz);
+        if (d >= R || d === 0) continue;
+        const nx = dx / d, ny = dy / d, nz = dz / d; // from b toward a
+        const pen = R - d, rmin = Math.min(a.r, b.r);
+        const wa = b.m / (a.m + b.m), wb = 1 - wa; // lighter blob gets pushed (and squished) more
+        const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny + (a.vz - b.vz) * nz;
+        if (onTouch) onTouch(a, b, nz, nx, ny, vn);
+        let imp = (PHYS.contactK * pen / rmin) * h;
+        if (vn < 0) imp -= vn * Math.min(1, PHYS.contactDamp * h);
+        a.vx += nx * imp * wa; a.vy += ny * imp * wa; a.vz += nz * imp * wa;
+        b.vx -= nx * imp * wb; b.vy -= ny * imp * wb; b.vz -= nz * imp * wb;
+        let p = pen;
+        const maxPen = rmin * 0.6;
+        if (pen > maxPen) {
+          const c = pen - maxPen;
+          a.x += nx * c * wa; a.y += ny * c * wa; a.z += nz * c * wa;
+          b.x -= nx * c * wb; b.y -= ny * c * wb; b.z -= nz * c * wb;
+          p = maxPen;
+        }
+        if (nz > 0.5) a.grounded = true;
+        if (nz < -0.5) b.grounded = true;
+        const ca = p * wa, cb = p * wb;
+        addContact(a, nx, nz, ny, nx * a.x + nz * a.z + ny * a.y - (a.r - ca), ca);
+        addContact(b, -nx, -nz, -ny, -(nx * b.x + nz * b.z + ny * b.y) - (b.r - cb), cb);
+      }
+    }
+
+    for (const b of bodies) { b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h; }
+  }
+
+  function simulate(bodies, dt, onTouch) {
+    const n = Math.max(1, Math.ceil(dt / PHYS.step));
+    for (let i = 0; i < n; i++) physicsStep(bodies, dt / n, onTouch);
+  }
+
+  // ---------- Pools for many small things ----------
   function makePool(mat, max, shadow = false) {
     const mesh = new THREE.InstancedMesh(sphereGeo, mat, max);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -160,6 +531,7 @@ import(threeSource).then((THREE) => {
     for (const it of items) {
       if (i >= max) break;
       place(it, dummy, tmpColor);
+      dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
       pool.setMatrixAt(i, dummy.matrix);
       pool.setColorAt(i, tmpColor);
@@ -176,13 +548,28 @@ import(threeSource).then((THREE) => {
 
   const auraRing = new THREE.Mesh(
     new THREE.RingGeometry(0.8, 1, 48),
-    new THREE.MeshBasicMaterial({ color: "#7dff9a", transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: "#7dff9a", transparent: true, opacity: 0.35, side: THREE.DoubleSide })
   );
   auraRing.rotation.x = -Math.PI / 2;
-  auraRing.position.y = 1;
+  auraRing.position.y = 2;
   scene.add(auraRing);
 
   const playerMesh = makeBlob("#7dff9a");
+
+  // ---------- Camera ----------
+  const cam = { yaw: 0, zoom: 1, x: CX, y: CY };
+  const PITCH = Math.PI / 4; // 45 degrees
+
+  function placeCamera(tx, ty, distance, pitch) {
+    const horiz = Math.cos(pitch) * distance;
+    camera.position.set(tx + Math.sin(cam.yaw) * horiz, Math.sin(pitch) * distance, ty + Math.cos(cam.yaw) * horiz);
+    camera.lookAt(tx, 20, ty);
+    sky.position.copy(camera.position);
+    scene.fog.near = distance + 600;
+    scene.fog.far = distance + 2800;
+    sun.position.set(tx + 400, 1000, ty + 300);
+    sun.target.position.set(tx, 0, ty);
+  }
 
   // ---------- Aim (mouse ray onto the ground) ----------
   const raycaster = new THREE.Raycaster();
@@ -208,58 +595,67 @@ import(threeSource).then((THREE) => {
     { id: "acid", name: "Acid Skin", desc: "Damage blobs touching you (+10 DPS)", max: 6, apply: (p) => (p.aura += 10) },
     { id: "splash", name: "Splash Goo", desc: "Goo explodes on hit (+30% splash)", max: 4, apply: (p) => (p.splash += 0.3) },
     { id: "vamp", name: "Slurp Heal", desc: "Heal 2 HP per juice drop absorbed", max: 4, apply: (p) => (p.vamp += 2) },
+    { id: "spring", name: "Spring Goo", desc: "Jump 15% higher", max: 4, apply: (p) => (p.jump *= 1.15) },
+    { id: "stomp", name: "Heavy Landing", desc: "+60% stomp damage", max: 5, apply: (p) => (p.stompMult += 0.6) },
   ];
 
   // ---------- Enemy types ----------
   const ENEMIES = {
-    slime:    { color: "#ff6b6b", r: 16, hp: 20, speed: 95,  dmg: 10, juice: 3,  minWave: 1 },
-    zippy:    { color: "#ffd93d", r: 11, hp: 10, speed: 170, dmg: 6,  juice: 2,  minWave: 2 },
+    slime:    { color: "#ff6b6b", r: 16, hp: 20, speed: 95,  dmg: 10, juice: 3,  minWave: 1, hop: { every: [0.7, 1.2], power: 380 } },
+    zippy:    { color: "#ffd93d", r: 11, hp: 10, speed: 170, dmg: 6,  juice: 2,  minWave: 2, accel: 10 },
     spitter:  { color: "#b07dff", r: 18, hp: 30, speed: 60,  dmg: 8,  juice: 5,  minWave: 3, ranged: true },
-    splitter: { color: "#4dd2ff", r: 24, hp: 50, speed: 70,  dmg: 12, juice: 6,  minWave: 4, splits: true },
-    brute:    { color: "#ff8c42", r: 40, hp: 180, speed: 45, dmg: 25, juice: 18, minWave: 6 },
+    splitter: { color: "#4dd2ff", r: 24, hp: 50, speed: 70,  dmg: 12, juice: 6,  minWave: 4, splits: true, hop: { every: [1, 1.6], power: 330 } },
+    brute:    { color: "#ff8c42", r: 40, hp: 180, speed: 45, dmg: 25, juice: 18, minWave: 6, hop: { every: [2, 3], power: 420 } },
   };
 
   // ---------- State ----------
   let state, player;
+  const titleBlob = newBody(CX, CY, 40);
+  let titleHop = 0.5;
 
   function newPlayer() {
-    return {
-      x: WORLD.w / 2, y: WORLD.h / 2, baseR: 18, r: 18,
-      hp: 100, maxHp: 100, speed: 200, speedMult: 1,
+    return Object.assign(newBody(CX, CY, 18), {
+      baseR: 18, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
       fireDelay: 0.45, fireTimer: 0, dmg: 10, dmgMult: 1, shots: 1, pierce: 0,
-      magnet: 90, juiceMult: 1, regen: 0, aura: 0, splash: 0, vamp: 0,
-      juice: 0, totalJuice: 0, level: 1, xpNeeded: 10, invuln: 0,
-      upgrades: {}, wobble: 0,
-    };
+      magnet: 90, juiceMult: 1, regen: 0, aura: 0, splash: 0, vamp: 0, jump: 560, stompMult: 1,
+      juice: 0, totalJuice: 0, level: 1, xpNeeded: 10, invuln: 0, upgrades: {},
+    });
   }
 
   function reset() {
     if (state) for (const e of state.enemies) destroyEnemy(e);
     player = newPlayer();
+    cam.x = player.x; cam.y = player.y;
     state = {
       mode: "play", time: 0, wave: 1, waveTimer: 0, spawnTimer: 0, kills: 0,
-      enemies: [], bullets: [], enemyBullets: [], drops: [], particles: [], pendingLevels: 0,
-      cam: { x: player.x, y: player.y }, shake: 0,
+      enemies: [], bullets: [], enemyBullets: [], drops: [], particles: [], pendingLevels: 0, shake: 0,
     };
   }
 
   // ---------- Spawning ----------
+  // New blobs drop out of the sky so you can see them splat onto the ground.
   function spawnEnemy(type, x, y, scale = 1) {
     const t = ENEMIES[type];
-    const hpScale = 1 + (state.wave - 1) * 0.18;
+    const r = t.r * Math.sqrt(scale);
     if (x === undefined) {
-      const ang = rand(0, Math.PI * 2);
-      const d = 950 + rand(0, 250);
-      x = clamp(player.x + Math.cos(ang) * d, 20, WORLD.w - 20);
-      y = clamp(player.y + Math.sin(ang) * d, 20, WORLD.h - 20);
+      for (let tries = 0; tries < 12; tries++) {
+        const ang = rand(0, Math.PI * 2), d = rand(650, 1000);
+        x = clamp(player.x + Math.cos(ang) * d, r + 20, WORLD.w - r - 20);
+        y = clamp(player.y + Math.sin(ang) * d, r + 20, WORLD.h - r - 20);
+        if (!insideObstacle(x, y, r + 10)) break;
+      }
     }
+    const hpScale = 1 + (state.wave - 1) * 0.18;
     const hp = t.hp * hpScale * scale;
-    state.enemies.push({
-      type, x, y, r: t.r * Math.sqrt(scale), hp, maxHp: hp, speed: t.speed * rand(0.9, 1.1),
+    const e = Object.assign(newBody(x, y, r), {
+      type, hp, maxHp: hp, speed: t.speed * rand(0.9, 1.1), accel: t.accel || 6,
       dmg: t.dmg * (1 + (state.wave - 1) * 0.08), juice: t.juice * scale, color: t.color,
-      ranged: t.ranged, splits: t.splits && scale >= 1, shootTimer: rand(1, 3), wobble: rand(0, 6), flash: 0,
-      mesh: makeBlob(t.color), hpBar: makeHpBar(),
+      ranged: t.ranged, splits: t.splits && scale >= 1, hop: t.hop, hopTimer: rand(0.3, 1.2),
+      shootTimer: rand(1, 3), flash: 0, face: 0, mesh: makeBlob(t.color), hpBar: makeHpBar(),
     });
+    e.z = scale < 1 ? r : rand(250, 450);
+    state.enemies.push(e);
+    return e;
   }
 
   function destroyEnemy(e) {
@@ -275,18 +671,36 @@ import(threeSource).then((THREE) => {
     return "slime";
   }
 
+  // Steer a walking blob around obstacles instead of grinding into them.
+  function steer(b, dx, dy) {
+    let sx = dx, sy = dy;
+    for (const o of obstacles) {
+      if (!near(o, b.x, b.y, b.r + 80)) continue;
+      const s = obstacleSurface(o, b.x, b.y);
+      const gap = s.d - b.r;
+      const toward = -(s.nx * dx + s.ny * dy);
+      if (gap > 80 || toward <= 0) continue;
+      const wgt = (1 - Math.max(0, gap) / 80) * toward * 1.5;
+      let tx = -s.ny, ty = s.nx;
+      if (tx * dx + ty * dy < 0) { tx = -tx; ty = -ty; }
+      sx += (tx + s.nx) * wgt; sy += (ty + s.ny) * wgt;
+    }
+    const L = Math.hypot(sx, sy) || 1;
+    return [sx / L, sy / L];
+  }
+
   // ---------- Combat ----------
   function shoot() {
     const base = Math.atan2(aim.y - player.y, aim.x - player.x);
     const spread = 0.18;
     for (let i = 0; i < player.shots; i++) {
       const a = base + (i - (player.shots - 1) / 2) * spread;
-      const speed = 520;
+      const speed = 560;
       state.bullets.push({
         x: player.x + Math.cos(a) * player.r, y: player.y + Math.sin(a) * player.r,
         vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
         r: 5 + player.r * 0.12, dmg: player.dmg * player.dmgMult * (player.r / player.baseR) ** 0.5,
-        pierce: player.pierce, life: 1.4, hit: new Set(), h: player.r * 0.8,
+        pierce: player.pierce, life: 1.4, hit: new Set(), h: Math.max(12, player.z),
       });
     }
   }
@@ -300,14 +714,17 @@ import(threeSource).then((THREE) => {
   function killEnemy(e) {
     e.dead = true;
     state.kills++;
-    splat(e.x, e.y, e.r, e.color, 18);
+    splat(e.x, e.y, e.z, e.color, 20);
     const drops = Math.max(1, Math.round(e.juice));
     for (let i = 0; i < drops; i++) {
       const a = rand(0, Math.PI * 2), s = rand(40, 160);
-      state.drops.push({ x: e.x, y: e.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: e.color, value: 1, age: 0, h: e.r, vh: rand(150, 300) });
+      state.drops.push({ x: e.x, y: e.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: e.color, value: 1, age: 0, h: e.z, vh: rand(150, 300) });
     }
     if (e.splits) {
-      for (let i = 0; i < 2; i++) spawnEnemy(e.type, e.x + rand(-15, 15), e.y + rand(-15, 15), 0.45);
+      for (let i = 0; i < 2; i++) {
+        const piece = spawnEnemy(e.type, e.x + rand(-15, 15), e.y + rand(-15, 15), 0.45);
+        piece.z = e.z; piece.vz = 380; piece.vx = rand(-220, 220); piece.vy = rand(-220, 220);
+      }
     }
   }
 
@@ -319,12 +736,13 @@ import(threeSource).then((THREE) => {
   }
 
   function hurtPlayer(amount) {
-    if (player.invuln > 0) return;
+    if (player.invuln > 0) return false;
     player.hp -= amount;
     player.invuln = 0.5;
     state.shake = 12;
-    splat(player.x, player.y, player.r, "#7dff9a", 10);
+    splat(player.x, player.y, player.z, "#7dff9a", 10);
     if (player.hp <= 0) gameOver();
+    return true;
   }
 
   function absorb(drop) {
@@ -334,6 +752,7 @@ import(threeSource).then((THREE) => {
     player.hp = Math.min(player.maxHp, player.hp + player.vamp);
     // Grow with total juice absorbed (diminishing returns so you don't fill the screen).
     player.r = player.baseR + Math.sqrt(player.totalJuice) * 1.6;
+    player.m = player.r * player.r;
     while (player.juice >= player.xpNeeded) {
       player.juice -= player.xpNeeded;
       player.level++;
@@ -387,8 +806,17 @@ import(threeSource).then((THREE) => {
     $("gameover").classList.remove("hidden");
   }
 
+  // Called for every touching pair during physics; records stomps and bumps involving the player.
+  function onTouch(a, b, nUp, nx, ny, vn) {
+    let e, s;
+    if (a === player) { e = b; s = 1; } else if (b === player) { e = a; s = -1; } else return;
+    // (nx, ny, nUp) * s points from the enemy toward the player.
+    if (nUp * s > 0.5 && vn < -250) e.stompHit = Math.max(e.stompHit || 0, -vn);
+    else e.touchPlayer = { nx: nx * s, ny: ny * s };
+  }
+
   // ---------- Update ----------
-  const GRAVITY = 900;
+  const GRAVITY = 1200;
 
   function update(dt) {
     state.time += dt;
@@ -404,31 +832,80 @@ import(threeSource).then((THREE) => {
       state.spawnTimer = Math.max(0.35, 1.6 - state.wave * 0.1);
     }
 
-    // Player movement. Bigger = slightly slower.
-    let mx = 0, my = 0;
-    if (keys["w"] || keys["arrowup"]) my--;
-    if (keys["s"] || keys["arrowdown"]) my++;
-    if (keys["a"] || keys["arrowleft"]) mx--;
-    if (keys["d"] || keys["arrowright"]) mx++;
+    // Player input is relative to the camera. Bigger = slightly slower.
+    let ix = 0, iy = 0;
+    if (keys["w"]) iy++;
+    if (keys["s"]) iy--;
+    if (keys["a"]) ix--;
+    if (keys["d"]) ix++;
+    const sin = Math.sin(cam.yaw), cos = Math.cos(cam.yaw);
+    let mx = -sin * iy + cos * ix, my = -cos * iy - sin * ix;
     const len = Math.hypot(mx, my) || 1;
     const spd = player.speed * player.speedMult * Math.max(0.6, 1 - (player.r - player.baseR) / 300);
-    player.x = clamp(player.x + (mx / len) * spd * dt, player.r, WORLD.w - player.r);
-    player.y = clamp(player.y + (my / len) * spd * dt, player.r, WORLD.h - player.r);
-    player.wobble += dt * (mx || my ? 10 : 3);
+    player.desX = (mx / len) * spd;
+    player.desY = (my / len) * spd;
+    jumpBuffer -= dt;
+    if (jumpBuffer > 0 && player.grounded) { player.vz = player.jump; jumpBuffer = 0; }
     player.invuln -= dt;
     player.hp = Math.min(player.maxHp, player.hp + player.regen * dt);
 
+    // Enemy brains
+    for (const e of state.enemies) {
+      const dx = player.x - e.x, dy = player.y - e.y, d = Math.hypot(dx, dy) || 1;
+      let dirX = dx / d, dirY = dy / d;
+      if (e.ranged && d < 260) { dirX = -dirX; dirY = -dirY; } // spitters keep distance
+      [dirX, dirY] = steer(e, dirX, dirY);
+      e.desX = dirX * e.speed; e.desY = dirY * e.speed;
+      e.face = Math.atan2(dy, dx);
+      e.flash -= dt;
+      if (e.hop && e.grounded) {
+        e.hopTimer -= dt;
+        if (e.hopTimer <= 0) {
+          e.hopTimer = rand(...e.hop.every);
+          e.vz = e.hop.power;
+          e.vx += dirX * e.speed * 0.6; e.vy += dirY * e.speed * 0.6;
+        }
+      }
+      if (e.ranged) {
+        e.shootTimer -= dt;
+        if (e.shootTimer <= 0 && d < 500) {
+          e.shootTimer = rand(1.8, 3);
+          state.enemyBullets.push({ x: e.x, y: e.y, vx: (dx / d) * 260, vy: (dy / d) * 260, r: 7, dmg: e.dmg, life: 3, h: e.z });
+        }
+      }
+    }
+
+    simulate([player, ...state.enemies], dt, onTouch);
+
+    // Resolve stomps and bumps with the player.
+    for (const e of state.enemies) {
+      if (e.stompHit) {
+        damageEnemy(e, 25 * player.dmgMult * player.stompMult * (player.r / player.baseR) * Math.min(2, e.stompHit / 400));
+        player.vz = Math.max(player.vz, 480);
+        splat(e.x, e.y, e.z + e.r * 0.5, e.color, 10);
+        state.shake = Math.max(state.shake, 6);
+      } else if (e.touchPlayer && !e.dead && hurtPlayer(e.dmg)) {
+        player.vx += e.touchPlayer.nx * 380; player.vy += e.touchPlayer.ny * 380; player.vz += 180;
+      }
+      e.stompHit = 0; e.touchPlayer = null;
+      if (player.aura > 0 && !e.dead && dist3(e, player) < e.r + player.r + 25) damageEnemy(e, player.aura * dt);
+    }
+
     updateAim();
     player.fireTimer -= dt;
-    if ((mouse.down || keys[" "]) && player.fireTimer <= 0) { shoot(); player.fireTimer = player.fireDelay; }
+    if (mouse.down && player.fireTimer <= 0) { shoot(); player.fireTimer = player.fireDelay; }
 
-    // Bullets
+    // Goo bullets
     for (const b of state.bullets) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+      if (insideObstacle(b.x, b.y, b.r)) { b.life = 0; splat(b.x, b.y, b.h, "#b5ffc5", 4); continue; }
       for (const e of state.enemies) {
         if (e.dead || b.hit.has(e) || dist(b, e) > b.r + e.r) continue;
         b.hit.add(e);
         damageEnemy(e, b.dmg);
+        // Knockback: small blobs get shoved more.
+        const kb = 160 * Math.min(1.5, 18 / e.r);
+        e.vx += (b.vx / 560) * kb; e.vy += (b.vy / 560) * kb; e.vz += 60;
         splat(b.x, b.y, b.h, "#7dff9a", 4);
         if (player.splash > 0) {
           for (const o of state.enemies) {
@@ -440,53 +917,14 @@ import(threeSource).then((THREE) => {
     }
     state.bullets = state.bullets.filter((b) => b.life > 0);
 
-    // Enemies
-    for (const e of state.enemies) {
-      if (e.dead) continue;
-      const dx = player.x - e.x, dy = player.y - e.y, d = Math.hypot(dx, dy) || 1;
-      let dirX = dx / d, dirY = dy / d;
-      if (e.ranged && d < 260) { dirX = -dirX; dirY = -dirY; } // spitters keep distance
-      e.x = clamp(e.x + dirX * e.speed * dt, e.r, WORLD.w - e.r);
-      e.y = clamp(e.y + dirY * e.speed * dt, e.r, WORLD.h - e.r);
-      e.wobble += dt * 6; e.flash -= dt;
-
-      if (e.ranged) {
-        e.shootTimer -= dt;
-        if (e.shootTimer <= 0 && d < 500) {
-          e.shootTimer = rand(1.8, 3);
-          state.enemyBullets.push({ x: e.x, y: e.y, vx: (dx / d) * 260, vy: (dy / d) * 260, r: 7, dmg: e.dmg, life: 3, h: e.r * 0.8 });
-        }
-      }
-      if (d < e.r + player.r) {
-        hurtPlayer(e.dmg);
-        if (player.aura > 0) damageEnemy(e, player.aura * dt);
-        const overlap = e.r + player.r - d;
-        e.x -= (dx / d) * overlap; e.y -= (dy / d) * overlap;
-      } else if (player.aura > 0 && d < e.r + player.r + 25) {
-        damageEnemy(e, player.aura * dt);
-      }
-    }
-    // Simple separation so enemies don't stack.
-    for (let i = 0; i < state.enemies.length; i++) {
-      const a = state.enemies[i];
-      for (let j = i + 1; j < state.enemies.length; j++) {
-        const b = state.enemies[j];
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-        const min = a.r + b.r;
-        if (d > 0 && d < min) {
-          const push = (min - d) / 2;
-          a.x -= (dx / d) * push; a.y -= (dy / d) * push;
-          b.x += (dx / d) * push; b.y += (dy / d) * push;
-        }
-      }
-    }
     for (const e of state.enemies) if (e.dead) destroyEnemy(e);
     state.enemies = state.enemies.filter((e) => !e.dead);
 
-    // Enemy bullets
+    // Enemy spit
     for (const b of state.enemyBullets) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
-      if (dist(b, player) < b.r + player.r) { hurtPlayer(b.dmg); b.life = 0; }
+      if (insideObstacle(b.x, b.y, b.r)) { b.life = 0; splat(b.x, b.y, b.h, "#d6a8ff", 4); continue; }
+      if (dist(b, player) < b.r + player.r && Math.abs(b.h - player.z) < player.r + b.r) { hurtPlayer(b.dmg); b.life = 0; }
     }
     state.enemyBullets = state.enemyBullets.filter((b) => b.life > 0);
 
@@ -502,7 +940,7 @@ import(threeSource).then((THREE) => {
         j.vx += ((player.x - j.x) / d) * pull * dt * 10;
         j.vy += ((player.y - j.y) / d) * pull * dt * 10;
       }
-      j.x += j.vx * dt; j.y += j.vy * dt;
+      j.x = clamp(j.x + j.vx * dt, 5, WORLD.w - 5); j.y = clamp(j.y + j.vy * dt, 5, WORLD.h - 5);
       if (d < player.r) { j.taken = true; absorb(j); }
     }
     state.drops = state.drops.filter((j) => !j.taken);
@@ -515,29 +953,22 @@ import(threeSource).then((THREE) => {
     }
     state.particles = state.particles.filter((p) => p.life > 0);
 
-    // Camera target
-    state.cam.x += (player.x - state.cam.x) * Math.min(1, dt * 8);
-    state.cam.y += (player.y - state.cam.y) * Math.min(1, dt * 8);
+    cam.x += (player.x - cam.x) * Math.min(1, dt * 8);
+    cam.y += (player.y - cam.y) * Math.min(1, dt * 8);
     state.shake *= 0.85;
   }
 
   // ---------- Render ----------
-  function positionCamera() {
-    const zoom = 1 + (player.r - player.baseR) / 70; // zoom out as you grow
-    const sx = (Math.random() - 0.5) * state.shake, sz = (Math.random() - 0.5) * state.shake;
-    camera.position.set(state.cam.x + sx, 620 * zoom, state.cam.y + 430 * zoom + sz);
-    camera.lookAt(state.cam.x + sx, 0, state.cam.y + sz);
-    scene.fog.near = 900 * zoom; scene.fog.far = 2200 * zoom;
-    sun.position.set(state.cam.x + 300, 800, state.cam.y + 200);
-    sun.target.position.set(state.cam.x, 0, state.cam.y);
-  }
+  function render(dt) {
+    for (const c of clouds) c.position.x += dt * 12;
 
-  function render() {
     if (state) {
-      positionCamera();
+      const zoom = (1 + (player.r - player.baseR) / 70) * cam.zoom; // zoom out as you grow
+      const sx = (Math.random() - 0.5) * state.shake, sy = (Math.random() - 0.5) * state.shake;
+      placeCamera(cam.x + sx, cam.y + sy, 800 * zoom, PITCH);
 
       const aimAngle = Math.atan2(aim.y - player.y, aim.x - player.x);
-      poseBlob(playerMesh, player.x, player.y, player.r, player.wobble, aimAngle);
+      poseBlob(player, playerMesh, aimAngle);
       playerMesh.group.visible = !(player.invuln > 0 && Math.floor(state.time * 20) % 2);
 
       auraRing.visible = player.aura > 0;
@@ -545,13 +976,13 @@ import(threeSource).then((THREE) => {
       auraRing.scale.setScalar(player.r + 25);
 
       for (const e of state.enemies) {
-        poseBlob(e.mesh, e.x, e.y, e.r, e.wobble, Math.atan2(player.y - e.y, player.x - e.x));
+        poseBlob(e, e.mesh, e.face);
         e.mesh.mat.emissive.set(e.flash > 0 ? "#ffffff" : "#000000");
         const show = e.hp < e.maxHp;
         const { bg, fg } = e.hpBar;
         bg.visible = fg.visible = show;
         if (show) {
-          const w = e.r * 2, top = e.r * 1.9 + 12;
+          const w = e.r * 2, top = e.z + e.r + 14;
           bg.position.set(e.x - e.r, top, e.y); bg.scale.set(w, 5, 1);
           fg.position.set(e.x - e.r, top, e.y); fg.scale.set(w * clamp(e.hp / e.maxHp, 0, 1), 5, 1);
         }
@@ -564,13 +995,13 @@ import(threeSource).then((THREE) => {
 
       updateHud();
     } else {
-      // Title screen: slowly orbit the arena.
-      const t = performance.now() / 4000;
-      camera.position.set(WORLD.w / 2 + Math.cos(t) * 500, 400, WORLD.h / 2 + Math.sin(t) * 500);
-      camera.lookAt(WORLD.w / 2, 0, WORLD.h / 2);
-      poseBlob(playerMesh, WORLD.w / 2, WORLD.h / 2, 40, performance.now() / 300, t + Math.PI);
-      sun.position.set(WORLD.w / 2 + 300, 800, WORLD.h / 2 + 200);
-      sun.target.position.set(WORLD.w / 2, 0, WORLD.h / 2);
+      // Title screen: the camera slowly orbits a hopping blob.
+      cam.yaw += dt * 0.15;
+      titleHop -= dt;
+      if (titleHop <= 0 && titleBlob.grounded) { titleBlob.vz = 520; titleHop = 1.4; }
+      simulate([titleBlob], dt);
+      placeCamera(CX, CY, 520, 0.3);
+      poseBlob(titleBlob, playerMesh, Math.PI / 2 - cam.yaw);
     }
     renderer.render(scene, camera);
   }
@@ -589,13 +1020,21 @@ import(threeSource).then((THREE) => {
   function loop(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
+    if (state && state.mode !== "levelup") {
+      // Arrow keys spin (left/right) and zoom (up/down) the camera.
+      if (keys["arrowleft"]) cam.yaw -= dt * 2;
+      if (keys["arrowright"]) cam.yaw += dt * 2;
+      if (keys["arrowup"]) cam.zoom = Math.max(0.5, cam.zoom - dt);
+      if (keys["arrowdown"]) cam.zoom = Math.min(1.8, cam.zoom + dt);
+    }
     if (state && state.mode === "play") update(dt);
-    render();
+    render(dt);
     requestAnimationFrame(loop);
   }
 
   function start() {
     for (const id of ["title", "gameover", "levelup", "paused"]) $(id).classList.add("hidden");
+    cam.yaw = 0;
     reset();
   }
   $("start-btn").onclick = start;
@@ -604,11 +1043,13 @@ import(threeSource).then((THREE) => {
   $("start-btn").textContent = "Start";
 
   // Expose for debugging in the browser console.
-  window.blobRogue = {
+  window.bloblike = {
     get state() { return state; },
     get player() { return player; },
-    worldToScreen(x, y) {
-      const v = new THREE.Vector3(x, 0, y).project(camera);
+    cam,
+    obstacles,
+    worldToScreen(x, y, z = 0) {
+      const v = new THREE.Vector3(x, z, y).project(camera);
       return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
     },
   };
@@ -617,5 +1058,5 @@ import(threeSource).then((THREE) => {
 }).catch((err) => {
   console.error(err);
   const btn = document.getElementById("start-btn");
-  btn.textContent = "Couldn't load 3D engine (check internet)";
+  btn.textContent = "Couldn't load 3D engine";
 });
