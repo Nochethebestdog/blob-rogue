@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blob Rogue</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div class="bar"><div id="hp-fill" class="fill hp"></div><span id="hp-text"></span></div>
+    <div class="bar"><div id="xp-fill" class="fill xp"></div><span id="xp-text"></span></div>
+    <div id="stats"></div>
+  </div>
+
+  <div id="levelup" class="overlay hidden">
+    <h2>LEVEL UP!</h2>
+    <p>Choose a mutation (click or press 1 / 2 / 3)</p>
+    <div id="choices"></div>
+  </div>
+
+  <div id="title" class="overlay">
+    <h1>BLOB ROGUE</h1>
+    <p>Squish other blobs. Slurp their juice. Get BIG.</p>
+    <p class="small">WASD / Arrows to move &middot; Mouse to aim &middot; Hold click or Space to squirt goo &middot; P to pause</p>
+    <button id="start-btn">Start</button>
+  </div>
+
+  <div id="gameover" class="overlay hidden">
+    <h2>YOU GOT POPPED</h2>
+    <div id="final-stats"></div>
+    <button id="restart-btn">Try Again</button>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #111; font-family: "Trebuchet MS", sans-serif; color: #fff; }
+canvas { display: block; cursor: crosshair; }
+
+#hud { position: fixed; top: 12px; left: 12px; width: 260px; pointer-events: none; }
+.bar { position: relative; height: 18px; background: #0008; border: 2px solid #fff4; border-radius: 9px; margin-bottom: 6px; overflow: hidden; }
+.fill { height: 100%; width: 0; transition: width 0.1s; }
+.fill.hp { background: linear-gradient(#ff6b6b, #c0392b); }
+.fill.xp { background: linear-gradient(#7dff9a, #27ae60); }
+.bar span { position: absolute; inset: 0; text-align: center; font-size: 12px; line-height: 14px; text-shadow: 0 1px 2px #000; }
+#stats { font-size: 13px; text-shadow: 0 1px 2px #000; line-height: 1.4; }
+
+.overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #000b; text-align: center; padding: 20px; }
+.overlay.hidden { display: none; }
+.overlay h1 { font-size: 64px; color: #7dff9a; text-shadow: 0 4px 0 #1e7a3c; }
+.overlay h2 { font-size: 42px; color: #7dff9a; }
+.overlay .small { font-size: 14px; opacity: 0.8; }
+
+button { font-size: 22px; padding: 10px 28px; border: none; border-radius: 30px; background: #7dff9a; color: #113; cursor: pointer; font-weight: bold; }
+button:hover { background: #a8ffbb; }
+
+#choices { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+.choice { width: 200px; padding: 16px; border-radius: 16px; background: #1d2b22; border: 3px solid #7dff9a; cursor: pointer; transition: transform 0.1s; }
+.choice:hover { transform: scale(1.05); background: #26402f; }
+.choice .key { font-size: 12px; opacity: 0.6; }
+.choice .name { font-size: 20px; font-weight: bold; color: #7dff9a; margin: 6px 0; }
+.choice .desc { font-size: 14px; }
+.choice .lvl { font-size: 12px; opacity: 0.7; margin-top: 6px; }
+#final-stats { font-size: 18px; line-height: 1.6; }
