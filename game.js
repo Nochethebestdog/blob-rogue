@@ -1,33 +1,192 @@
-// Blob Rogue - squish blobs, slurp juice, get big.
-(() => {
+// Blob Rogue 3D - squish blobs, slurp juice, get big.
+// Loaded as a classic script (so double-clicking index.html works) that pulls Three.js from a CDN.
+const THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+
+import(THREE_URL).then((THREE) => {
   const canvas = document.getElementById("game");
-  const ctx = canvas.getContext("2d");
   const $ = (id) => document.getElementById(id);
 
   const WORLD = { w: 3000, h: 3000 };
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  // Game logic runs on a 2D plane (x, y); the 3D scene maps that to (x, height, y).
 
   // ---------- Input ----------
   const keys = {};
-  const mouse = { x: 0, y: 0, down: false };
+  const mouse = { nx: 0, ny: 0, down: false };
   addEventListener("keydown", (e) => {
     keys[e.key.toLowerCase()] = true;
-    if (state.mode === "levelup" && ["1", "2", "3"].includes(e.key)) pickUpgrade(+e.key - 1);
-    if (e.key.toLowerCase() === "p" && (state.mode === "play" || state.mode === "paused")) {
+    if (state && state.mode === "levelup" && ["1", "2", "3"].includes(e.key)) pickUpgrade(+e.key - 1);
+    if (e.key.toLowerCase() === "p" && state && (state.mode === "play" || state.mode === "paused")) {
       state.mode = state.mode === "play" ? "paused" : "play";
+      $("paused").classList.toggle("hidden", state.mode !== "paused");
     }
     if (e.key === " ") e.preventDefault();
   });
   addEventListener("keyup", (e) => (keys[e.key.toLowerCase()] = false));
-  canvas.addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+  canvas.addEventListener("mousemove", (e) => {
+    mouse.nx = (e.clientX / innerWidth) * 2 - 1;
+    mouse.ny = -(e.clientY / innerHeight) * 2 + 1;
+  });
   canvas.addEventListener("mousedown", () => (mouse.down = true));
   addEventListener("mouseup", () => (mouse.down = false));
 
-  function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+  // ---------- Three.js setup ----------
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#16201a");
+  scene.fog = new THREE.Fog("#16201a", 900, 2200);
+
+  const camera = new THREE.PerspectiveCamera(50, 1, 1, 6000);
+
+  scene.add(new THREE.HemisphereLight("#d8ffe0", "#203020", 1.4));
+  const sun = new THREE.DirectionalLight("#ffffff", 2.2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -900, right: 900, top: 900, bottom: -900, near: 10, far: 2000 });
+  scene.add(sun, sun.target);
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(WORLD.w, WORLD.h),
+    new THREE.MeshStandardMaterial({ color: "#1f3326", roughness: 0.95 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(WORLD.w / 2, 0, WORLD.h / 2);
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  const grid = new THREE.GridHelper(WORLD.w, WORLD.w / 80, "#2c4a36", "#2c4a36");
+  grid.position.set(WORLD.w / 2, 0.5, WORLD.h / 2);
+  scene.add(grid);
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: "#ff6b6b", transparent: true, opacity: 0.5 });
+  for (const [x, z, w, d] of [
+    [WORLD.w / 2, 0, WORLD.w, 12], [WORLD.w / 2, WORLD.h, WORLD.w, 12],
+    [0, WORLD.h / 2, 12, WORLD.h], [WORLD.w, WORLD.h / 2, 12, WORLD.h],
+  ]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 30, d), wallMat);
+    wall.position.set(x, 15, z);
+    scene.add(wall);
+  }
+
+  function resize() {
+    renderer.setSize(innerWidth, innerHeight, false);
+    canvas.style.width = innerWidth + "px";
+    canvas.style.height = innerHeight + "px";
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+  }
   addEventListener("resize", resize);
   resize();
+
+  // ---------- Blob meshes ----------
+  const sphereGeo = new THREE.SphereGeometry(1, 32, 24);
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.3 });
+  const pupilMat = new THREE.MeshStandardMaterial({ color: "#111111", roughness: 0.2 });
+
+  // Unit-size blob facing +X; scaled by radius. Body is a squashed sphere sitting on the ground.
+  function makeBlob(color) {
+    const group = new THREE.Group();
+    const mat = new THREE.MeshPhysicalMaterial({
+      color, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15, emissive: "#000000",
+    });
+    const body = new THREE.Mesh(sphereGeo, mat);
+    body.castShadow = true;
+    body.position.y = 0.8;
+    group.add(body);
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(sphereGeo, eyeWhiteMat);
+      eye.scale.setScalar(0.22);
+      eye.position.set(0.72, 1.15, s * 0.32);
+      const pupil = new THREE.Mesh(sphereGeo, pupilMat);
+      pupil.scale.setScalar(0.11);
+      pupil.position.set(0.9, 1.17, s * 0.32);
+      group.add(eye, pupil);
+    }
+    scene.add(group);
+    return { group, body, mat };
+  }
+
+  function poseBlob(m, x, y, r, wobble, faceAngle) {
+    m.group.position.set(x, 0, y);
+    m.group.scale.setScalar(r);
+    m.group.rotation.y = -faceAngle;
+    m.body.scale.set(1 + Math.sin(wobble) * 0.07, 0.8 + Math.cos(wobble * 1.3) * 0.07, 1 + Math.cos(wobble) * 0.07);
+  }
+
+  function removeBlob(m) {
+    scene.remove(m.group);
+    m.mat.dispose();
+  }
+
+  // HP bars are sprites so they always face the camera.
+  function makeHpBar() {
+    const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#000000", opacity: 0.6, transparent: true, depthTest: false }));
+    const fg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#ff6b6b", depthTest: false }));
+    bg.center.set(0, 0.5); fg.center.set(0, 0.5);
+    bg.renderOrder = 10; fg.renderOrder = 11;
+    bg.visible = fg.visible = false;
+    scene.add(bg, fg);
+    return { bg, fg };
+  }
+
+  // ---------- Instanced pools for many small things ----------
+  const dummy = new THREE.Object3D();
+  const tmpColor = new THREE.Color();
+  function makePool(mat, max, shadow = false) {
+    const mesh = new THREE.InstancedMesh(sphereGeo, mat, max);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    mesh.castShadow = shadow;
+    mesh.count = 0;
+    mesh.setColorAt(0, tmpColor.set("#ffffff"));
+    scene.add(mesh);
+    return mesh;
+  }
+  function fillPool(pool, items, place) {
+    let i = 0;
+    const max = pool.instanceMatrix.count;
+    for (const it of items) {
+      if (i >= max) break;
+      place(it, dummy, tmpColor);
+      dummy.updateMatrix();
+      pool.setMatrixAt(i, dummy.matrix);
+      pool.setColorAt(i, tmpColor);
+      i++;
+    }
+    pool.count = i;
+    pool.instanceMatrix.needsUpdate = true;
+    pool.instanceColor.needsUpdate = true;
+  }
+  const dropPool = makePool(new THREE.MeshStandardMaterial({ roughness: 0.2, emissive: "#222222" }), 1500, true);
+  const particlePool = makePool(new THREE.MeshStandardMaterial({ roughness: 0.4 }), 2000);
+  const bulletPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#3a8a4a", roughness: 0.2 }), 600, true);
+  const enemyBulletPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#5a2d8a", roughness: 0.2 }), 400, true);
+
+  const auraRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.8, 1, 48),
+    new THREE.MeshBasicMaterial({ color: "#7dff9a", transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+  );
+  auraRing.rotation.x = -Math.PI / 2;
+  auraRing.position.y = 1;
+  scene.add(auraRing);
+
+  const playerMesh = makeBlob("#7dff9a");
+
+  // ---------- Aim (mouse ray onto the ground) ----------
+  const raycaster = new THREE.Raycaster();
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const aimPoint = new THREE.Vector3();
+  const aim = { x: 0, y: 0 };
+  function updateAim() {
+    raycaster.setFromCamera({ x: mouse.nx, y: mouse.ny }, camera);
+    if (raycaster.ray.intersectPlane(groundPlane, aimPoint)) { aim.x = aimPoint.x; aim.y = aimPoint.z; }
+  }
 
   // ---------- Upgrades ----------
   const UPGRADES = [
@@ -69,6 +228,7 @@
   }
 
   function reset() {
+    if (state) for (const e of state.enemies) destroyEnemy(e);
     player = newPlayer();
     state = {
       mode: "play", time: 0, wave: 1, waveTimer: 0, spawnTimer: 0, kills: 0,
@@ -83,7 +243,7 @@
     const hpScale = 1 + (state.wave - 1) * 0.18;
     if (x === undefined) {
       const ang = rand(0, Math.PI * 2);
-      const d = Math.max(canvas.width, canvas.height) * 0.6 + rand(0, 200);
+      const d = 950 + rand(0, 250);
       x = clamp(player.x + Math.cos(ang) * d, 20, WORLD.w - 20);
       y = clamp(player.y + Math.sin(ang) * d, 20, WORLD.h - 20);
     }
@@ -92,7 +252,13 @@
       type, x, y, r: t.r * Math.sqrt(scale), hp, maxHp: hp, speed: t.speed * rand(0.9, 1.1),
       dmg: t.dmg * (1 + (state.wave - 1) * 0.08), juice: t.juice * scale, color: t.color,
       ranged: t.ranged, splits: t.splits && scale >= 1, shootTimer: rand(1, 3), wobble: rand(0, 6), flash: 0,
+      mesh: makeBlob(t.color), hpBar: makeHpBar(),
     });
+  }
+
+  function destroyEnemy(e) {
+    removeBlob(e.mesh);
+    for (const s of [e.hpBar.bg, e.hpBar.fg]) { scene.remove(s); s.material.dispose(); }
   }
 
   function pickEnemyType() {
@@ -105,9 +271,7 @@
 
   // ---------- Combat ----------
   function shoot() {
-    const sx = mouse.x - canvas.width / 2 + state.cam.x;
-    const sy = mouse.y - canvas.height / 2 + state.cam.y;
-    const base = Math.atan2(sy - player.y, sx - player.x);
+    const base = Math.atan2(aim.y - player.y, aim.x - player.x);
     const spread = 0.18;
     for (let i = 0; i < player.shots; i++) {
       const a = base + (i - (player.shots - 1) / 2) * spread;
@@ -116,7 +280,7 @@
         x: player.x + Math.cos(a) * player.r, y: player.y + Math.sin(a) * player.r,
         vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
         r: 5 + player.r * 0.12, dmg: player.dmg * player.dmgMult * (player.r / player.baseR) ** 0.5,
-        pierce: player.pierce, life: 1.4, hit: new Set(),
+        pierce: player.pierce, life: 1.4, hit: new Set(), h: player.r * 0.8,
       });
     }
   }
@@ -130,21 +294,21 @@
   function killEnemy(e) {
     e.dead = true;
     state.kills++;
-    splat(e.x, e.y, e.color, 14);
+    splat(e.x, e.y, e.r, e.color, 18);
     const drops = Math.max(1, Math.round(e.juice));
     for (let i = 0; i < drops; i++) {
       const a = rand(0, Math.PI * 2), s = rand(40, 160);
-      state.drops.push({ x: e.x, y: e.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: e.color, value: 1, age: 0 });
+      state.drops.push({ x: e.x, y: e.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: e.color, value: 1, age: 0, h: e.r, vh: rand(150, 300) });
     }
     if (e.splits) {
       for (let i = 0; i < 2; i++) spawnEnemy(e.type, e.x + rand(-15, 15), e.y + rand(-15, 15), 0.45);
     }
   }
 
-  function splat(x, y, color, n) {
+  function splat(x, y, h, color, n) {
     for (let i = 0; i < n; i++) {
       const a = rand(0, Math.PI * 2), s = rand(50, 250);
-      state.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, r: rand(2, 6), color, life: rand(0.3, 0.7) });
+      state.particles.push({ x, y, h, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vh: rand(100, 350), r: rand(2, 6), color, life: rand(0.5, 0.9) });
     }
   }
 
@@ -152,8 +316,8 @@
     if (player.invuln > 0) return;
     player.hp -= amount;
     player.invuln = 0.5;
-    state.shake = 8;
-    splat(player.x, player.y, "#7dff9a", 8);
+    state.shake = 12;
+    splat(player.x, player.y, player.r, "#7dff9a", 10);
     if (player.hp <= 0) gameOver();
   }
 
@@ -218,6 +382,8 @@
   }
 
   // ---------- Update ----------
+  const GRAVITY = 900;
+
   function update(dt) {
     state.time += dt;
 
@@ -246,6 +412,7 @@
     player.invuln -= dt;
     player.hp = Math.min(player.maxHp, player.hp + player.regen * dt);
 
+    updateAim();
     player.fireTimer -= dt;
     if ((mouse.down || keys[" "]) && player.fireTimer <= 0) { shoot(); player.fireTimer = player.fireDelay; }
 
@@ -256,7 +423,7 @@
         if (e.dead || b.hit.has(e) || dist(b, e) > b.r + e.r) continue;
         b.hit.add(e);
         damageEnemy(e, b.dmg);
-        splat(b.x, b.y, "#7dff9a", 3);
+        splat(b.x, b.y, b.h, "#7dff9a", 4);
         if (player.splash > 0) {
           for (const o of state.enemies) {
             if (o !== e && !o.dead && dist(o, b) < 60 + o.r) damageEnemy(o, b.dmg * player.splash);
@@ -273,20 +440,20 @@
       const dx = player.x - e.x, dy = player.y - e.y, d = Math.hypot(dx, dy) || 1;
       let dirX = dx / d, dirY = dy / d;
       if (e.ranged && d < 260) { dirX = -dirX; dirY = -dirY; } // spitters keep distance
-      e.x += dirX * e.speed * dt; e.y += dirY * e.speed * dt;
+      e.x = clamp(e.x + dirX * e.speed * dt, e.r, WORLD.w - e.r);
+      e.y = clamp(e.y + dirY * e.speed * dt, e.r, WORLD.h - e.r);
       e.wobble += dt * 6; e.flash -= dt;
 
       if (e.ranged) {
         e.shootTimer -= dt;
         if (e.shootTimer <= 0 && d < 500) {
           e.shootTimer = rand(1.8, 3);
-          state.enemyBullets.push({ x: e.x, y: e.y, vx: (dx / d) * 260, vy: (dy / d) * 260, r: 7, dmg: e.dmg, life: 3 });
+          state.enemyBullets.push({ x: e.x, y: e.y, vx: (dx / d) * 260, vy: (dy / d) * 260, r: 7, dmg: e.dmg, life: 3, h: e.r * 0.8 });
         }
       }
       if (d < e.r + player.r) {
         hurtPlayer(e.dmg);
         if (player.aura > 0) damageEnemy(e, player.aura * dt);
-        // push apart
         const overlap = e.r + player.r - d;
         e.x -= (dx / d) * overlap; e.y -= (dy / d) * overlap;
       } else if (player.aura > 0 && d < e.r + player.r + 25) {
@@ -307,6 +474,7 @@
         }
       }
     }
+    for (const e of state.enemies) if (e.dead) destroyEnemy(e);
     state.enemies = state.enemies.filter((e) => !e.dead);
 
     // Enemy bullets
@@ -316,10 +484,12 @@
     }
     state.enemyBullets = state.enemyBullets.filter((b) => b.life > 0);
 
-    // Juice drops
+    // Juice drops: pop up, fall, bounce, then get pulled into the player.
     for (const j of state.drops) {
       j.age += dt;
       j.vx *= 0.9; j.vy *= 0.9;
+      j.vh -= GRAVITY * dt; j.h += j.vh * dt;
+      if (j.h < 5) { j.h = 5; j.vh = Math.abs(j.vh) * 0.4; }
       const d = dist(j, player);
       if (j.age > 0.3 && d < player.magnet + player.r) {
         const pull = 600 * (1 - d / (player.magnet + player.r + 1)) + 150;
@@ -332,106 +502,71 @@
     state.drops = state.drops.filter((j) => !j.taken);
 
     // Particles
-    for (const p of state.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.92; p.vy *= 0.92; p.life -= dt; }
+    for (const p of state.particles) {
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.94; p.vy *= 0.94;
+      p.vh -= GRAVITY * dt; p.h = Math.max(p.r * 0.3, p.h + p.vh * dt);
+      p.life -= dt;
+    }
     state.particles = state.particles.filter((p) => p.life > 0);
 
-    // Camera
+    // Camera target
     state.cam.x += (player.x - state.cam.x) * Math.min(1, dt * 8);
     state.cam.y += (player.y - state.cam.y) * Math.min(1, dt * 8);
     state.shake *= 0.85;
   }
 
-  // ---------- Draw ----------
-  function drawBlob(x, y, r, color, wobble, flash, eyesToward) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.beginPath();
-    const pts = 16;
-    for (let i = 0; i <= pts; i++) {
-      const a = (i / pts) * Math.PI * 2;
-      const rr = r * (1 + Math.sin(a * 3 + wobble) * 0.06 + Math.cos(a * 2 - wobble * 1.3) * 0.04);
-      const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
-      i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fillStyle = flash > 0 ? "#fff" : color;
-    ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = "#0006"; ctx.stroke();
-    // shine
-    ctx.beginPath(); ctx.ellipse(-r * 0.35, -r * 0.4, r * 0.25, r * 0.15, -0.5, 0, Math.PI * 2);
-    ctx.fillStyle = "#fff6"; ctx.fill();
-    // eyes
-    const ea = eyesToward !== undefined ? eyesToward : 0;
-    const ex = Math.cos(ea) * r * 0.25, ey = Math.sin(ea) * r * 0.25;
-    for (const s of [-1, 1]) {
-      const ox = ex + s * r * 0.28, oy = ey - r * 0.1;
-      ctx.beginPath(); ctx.arc(ox, oy, r * 0.18, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
-      ctx.beginPath(); ctx.arc(ox + Math.cos(ea) * r * 0.06, oy + Math.sin(ea) * r * 0.06, r * 0.09, 0, Math.PI * 2);
-      ctx.fillStyle = "#111"; ctx.fill();
-    }
-    ctx.restore();
+  // ---------- Render ----------
+  function positionCamera() {
+    const zoom = 1 + (player.r - player.baseR) / 70; // zoom out as you grow
+    const sx = (Math.random() - 0.5) * state.shake, sz = (Math.random() - 0.5) * state.shake;
+    camera.position.set(state.cam.x + sx, 620 * zoom, state.cam.y + 430 * zoom + sz);
+    camera.lookAt(state.cam.x + sx, 0, state.cam.y + sz);
+    scene.fog.near = 900 * zoom; scene.fog.far = 2200 * zoom;
+    sun.position.set(state.cam.x + 300, 800, state.cam.y + 200);
+    sun.target.position.set(state.cam.x, 0, state.cam.y);
   }
 
-  function draw() {
-    ctx.fillStyle = "#16201a";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    if (!state) return;
+  function render() {
+    if (state) {
+      positionCamera();
 
-    ctx.save();
-    const sx = (Math.random() - 0.5) * state.shake, sy = (Math.random() - 0.5) * state.shake;
-    ctx.translate(canvas.width / 2 - state.cam.x + sx, canvas.height / 2 - state.cam.y + sy);
+      const aimAngle = Math.atan2(aim.y - player.y, aim.x - player.x);
+      poseBlob(playerMesh, player.x, player.y, player.r, player.wobble, aimAngle);
+      playerMesh.group.visible = !(player.invuln > 0 && Math.floor(state.time * 20) % 2);
 
-    // grid
-    ctx.strokeStyle = "#ffffff0d"; ctx.lineWidth = 1;
-    const g = 80;
-    const x0 = Math.floor((state.cam.x - canvas.width / 2) / g) * g, y0 = Math.floor((state.cam.y - canvas.height / 2) / g) * g;
-    for (let x = x0; x < state.cam.x + canvas.width / 2; x += g) { ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + canvas.height + g); ctx.stroke(); }
-    for (let y = y0; y < state.cam.y + canvas.height / 2; y += g) { ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + canvas.width + g, y); ctx.stroke(); }
-    // world border
-    ctx.strokeStyle = "#ff6b6b88"; ctx.lineWidth = 6; ctx.strokeRect(0, 0, WORLD.w, WORLD.h);
+      auraRing.visible = player.aura > 0;
+      auraRing.position.x = player.x; auraRing.position.z = player.y;
+      auraRing.scale.setScalar(player.r + 25);
 
-    for (const j of state.drops) {
-      ctx.beginPath(); ctx.arc(j.x, j.y, 4, 0, Math.PI * 2); ctx.fillStyle = j.color; ctx.fill();
-      ctx.beginPath(); ctx.arc(j.x - 1, j.y - 1, 1.5, 0, Math.PI * 2); ctx.fillStyle = "#fff9"; ctx.fill();
-    }
-    for (const p of state.particles) {
-      ctx.globalAlpha = Math.max(0, p.life * 1.5);
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fillStyle = p.color; ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    for (const e of state.enemies) {
-      drawBlob(e.x, e.y, e.r, e.color, e.wobble, e.flash, Math.atan2(player.y - e.y, player.x - e.x));
-      if (e.hp < e.maxHp) {
-        ctx.fillStyle = "#0008"; ctx.fillRect(e.x - e.r, e.y - e.r - 10, e.r * 2, 4);
-        ctx.fillStyle = "#ff6b6b"; ctx.fillRect(e.x - e.r, e.y - e.r - 10, e.r * 2 * (e.hp / e.maxHp), 4);
+      for (const e of state.enemies) {
+        poseBlob(e.mesh, e.x, e.y, e.r, e.wobble, Math.atan2(player.y - e.y, player.x - e.x));
+        e.mesh.mat.emissive.set(e.flash > 0 ? "#ffffff" : "#000000");
+        const show = e.hp < e.maxHp;
+        const { bg, fg } = e.hpBar;
+        bg.visible = fg.visible = show;
+        if (show) {
+          const w = e.r * 2, top = e.r * 1.9 + 12;
+          bg.position.set(e.x - e.r, top, e.y); bg.scale.set(w, 5, 1);
+          fg.position.set(e.x - e.r, top, e.y); fg.scale.set(w * clamp(e.hp / e.maxHp, 0, 1), 5, 1);
+        }
       }
-    }
 
-    if (player.aura > 0) {
-      ctx.beginPath(); ctx.arc(player.x, player.y, player.r + 25, 0, Math.PI * 2);
-      ctx.fillStyle = "#7dff9a18"; ctx.fill();
-    }
-    const aim = Math.atan2(mouse.y - canvas.height / 2 + state.cam.y - player.y, mouse.x - canvas.width / 2 + state.cam.x - player.x);
-    if (!(player.invuln > 0 && Math.floor(state.time * 20) % 2)) {
-      drawBlob(player.x, player.y, player.r, "#7dff9a", player.wobble, 0, aim);
-    }
+      fillPool(dropPool, state.drops, (j, o, c) => { o.position.set(j.x, j.h, j.y); o.scale.setScalar(5); c.set(j.color); });
+      fillPool(particlePool, state.particles, (p, o, c) => { o.position.set(p.x, p.h, p.y); o.scale.setScalar(p.r * clamp(p.life * 2, 0, 1)); c.set(p.color); });
+      fillPool(bulletPool, state.bullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set("#b5ffc5"); });
+      fillPool(enemyBulletPool, state.enemyBullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set("#d6a8ff"); });
 
-    for (const b of state.bullets) {
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fillStyle = "#b5ffc5"; ctx.fill();
+      updateHud();
+    } else {
+      // Title screen: slowly orbit the arena.
+      const t = performance.now() / 4000;
+      camera.position.set(WORLD.w / 2 + Math.cos(t) * 500, 400, WORLD.h / 2 + Math.sin(t) * 500);
+      camera.lookAt(WORLD.w / 2, 0, WORLD.h / 2);
+      poseBlob(playerMesh, WORLD.w / 2, WORLD.h / 2, 40, performance.now() / 300, t + Math.PI);
+      sun.position.set(WORLD.w / 2 + 300, 800, WORLD.h / 2 + 200);
+      sun.target.position.set(WORLD.w / 2, 0, WORLD.h / 2);
     }
-    for (const b of state.enemyBullets) {
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fillStyle = "#d6a8ff"; ctx.fill();
-      ctx.strokeStyle = "#5a2d8a"; ctx.lineWidth = 2; ctx.stroke();
-    }
-    ctx.restore();
-
-    if (state.mode === "paused") {
-      ctx.fillStyle = "#0008"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "#fff"; ctx.font = "bold 48px Trebuchet MS"; ctx.textAlign = "center";
-      ctx.fillText("PAUSED", canvas.width / 2, canvas.height / 2);
-    }
-    updateHud();
+    renderer.render(scene, camera);
   }
 
   function updateHud() {
@@ -449,21 +584,32 @@
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (state && state.mode === "play") update(dt);
-    draw();
+    render();
     requestAnimationFrame(loop);
   }
 
   function start() {
-    $("title").classList.add("hidden");
-    $("gameover").classList.add("hidden");
-    $("levelup").classList.add("hidden");
+    for (const id of ["title", "gameover", "levelup", "paused"]) $(id).classList.add("hidden");
     reset();
   }
   $("start-btn").onclick = start;
   $("restart-btn").onclick = start;
+  $("start-btn").disabled = false;
+  $("start-btn").textContent = "Start";
 
-  // Expose for debugging/testing in the browser console.
-  window.blobRogue = { get state() { return state; }, get player() { return player; } };
+  // Expose for debugging in the browser console.
+  window.blobRogue = {
+    get state() { return state; },
+    get player() { return player; },
+    worldToScreen(x, y) {
+      const v = new THREE.Vector3(x, 0, y).project(camera);
+      return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+    },
+  };
 
   requestAnimationFrame(loop);
-})();
+}).catch((err) => {
+  console.error(err);
+  const btn = document.getElementById("start-btn");
+  btn.textContent = "Couldn't load 3D engine (check internet)";
+});

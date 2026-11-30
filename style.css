@@ -18,6 +18,8 @@ canvas { display: block; cursor: crosshair; }
 
 button { font-size: 22px; padding: 10px 28px; border: none; border-radius: 30px; background: #7dff9a; color: #113; cursor: pointer; font-weight: bold; }
 button:hover { background: #a8ffbb; }
+button:disabled { opacity: 0.6; cursor: default; }
+#title { background: #000a; }
 
 #choices { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
 .choice { width: 200px; padding: 16px; border-radius: 16px; background: #1d2b22; border: 3px solid #7dff9a; cursor: pointer; transition: transform 0.1s; }
