@@ -29,3 +29,14 @@ button:disabled { opacity: 0.6; cursor: default; }
 .choice .desc { font-size: 14px; }
 .choice .lvl { font-size: 12px; opacity: 0.7; margin-top: 6px; }
 #final-stats { font-size: 18px; line-height: 1.6; }
+.choice.ability-choice { border-color: #ffd93d; background: #2b2a1d; }
+.choice.ability-choice:hover { background: #403c26; }
+.choice.ability-choice .name { color: #ffd93d; }
+
+#abilities { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; }
+.ability { position: relative; width: 64px; height: 64px; border-radius: 14px; background: #0009; border: 3px solid #fff4; overflow: hidden; text-align: center; text-shadow: 0 1px 2px #000; }
+.ability.ready { border-color: #7dff9a; box-shadow: 0 0 10px #7dff9a88; }
+.ability .cd { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: #000a; }
+.ability .akey { position: relative; font-size: 15px; font-weight: bold; color: #7dff9a; margin-top: 8px; }
+.ability .aname { position: relative; font-size: 11px; margin-top: 2px; }
+.ability .atime { position: relative; font-size: 13px; font-weight: bold; }

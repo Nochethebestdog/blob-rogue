@@ -18,6 +18,7 @@ python3 build.py
 | Mouse | Aim |
 | Hold left click | Squirt goo |
 | Space | Jump (land on a blob to stomp it!) |
+| Shift / Q / E / R | Use abilities (unlocked by leveling up) |
 | ← / → | Spin the camera |
 | ↑ / ↓ | Zoom in / out |
 | 1 / 2 / 3 or click | Pick an upgrade on level up |
@@ -32,8 +33,13 @@ python3 build.py
   - 🟣 **Spitter**: keeps its distance and shoots goo
   - 🔵 **Splitter**: splits into two smaller blobs when popped
   - 🟠 **Brute**: big, slow, tanky, and drops lots of juice
-- **Upgrades (mutations):** Thicker Goo, Acidic Spit, Rapid Squirt, Slippery, Split Spit, Piercing Glob, Juice Magnet, Big Gulp, Regrowth, Acid Skin, Splash Goo, Slurp Heal, Spring Goo (higher jumps), and Heavy Landing (stronger stomps).
-- **Squishy physics:** every blob, including you, is a soft body. Blobs flatten against the ground, squash into each other and splat against walls and rocks. Enemies drop in from the sky and bounce on landing.
+- **Upgrades (mutations):** Thicker Goo, Acidic Spit, Rapid Squirt, Slippery, Split Spit, Piercing Glob, Juice Magnet, Big Gulp, Regrowth, Acid Skin, Splash Goo, Slurp Heal, Spring Goo (higher jumps), Heavy Landing (stronger stomps), Bouncy Goo (ricochets), Seeker Goo (homing), Lucky Glob (crits), Sticky Goo (slows), Blob Buddy (orbiting mini blobs), Toxic Trail, Spiky Membrane (thorns), Bubble Jump (double jump), Reform (extra life) and Quick Recovery (faster ability cooldowns).
+- **Abilities:** some level-up picks (gold cards) unlock an active ability. Picking it again powers it up. Cooldowns show at the bottom of the screen.
+  - **Slime Dash** (Shift): dash through blobs, damaging them. You can't be hurt while dashing.
+  - **Ground Slam** (Q): leap up and slam down, sending out a shockwave.
+  - **Goo Nova** (E): burst goo in every direction.
+  - **Sticky Puddle** (R): drop a puddle that slows and melts blobs.
+- **Squishy physics:** every blob, including you, is a soft body. Blobs sag and spread out where they sit on the ground, stretch tall in the air, jiggle when they land, squash into each other and splat against walls and rocks. Enemies drop in from the sky and bounce on landing.
 - **Map:** a floating grassy island with stone walls, rocks, giant mushrooms and crystals that block movement and goo. It's surrounded by water, snowy mountains, clouds and a sky.
 - **Camera:** a 45° view that follows you. Spin it with the arrow keys; it zooms out as you grow.
 - **Permadeath:** when you pop, the run is over.
