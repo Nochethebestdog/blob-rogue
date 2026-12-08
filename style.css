@@ -51,3 +51,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .ability .akey { position: relative; font-size: 15px; font-weight: bold; color: #7dff9a; margin-top: 8px; }
 .ability .aname { position: relative; font-size: 11px; margin-top: 2px; }
 .ability .atime { position: relative; font-size: 13px; font-weight: bold; }
+
+#banner { position: fixed; top: 18%; left: 50%; transform: translateX(-50%); font-size: 54px; font-weight: bold; color: #ff4b4b; text-shadow: 0 4px 0 #6b0f1a, 0 0 24px #ff4b4b88; pointer-events: none; animation: pulse 0.6s ease-in-out infinite alternate; }
+#banner.hidden { display: none; }
+@keyframes pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.08); } }
