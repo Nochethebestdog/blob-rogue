@@ -36,10 +36,7 @@ import(threeSource).then((THREE) => {
     keys[k] = true;
     if (ABILITY_KEYS[k] && !e.repeat) abilityPress[ABILITY_KEYS[k]] = true;
     if (state && state.mode === "levelup" && ["1", "2", "3"].includes(e.key)) pickUpgrade(+e.key - 1);
-    if (k === "p" && state && (state.mode === "play" || state.mode === "paused")) {
-      state.mode = state.mode === "play" ? "paused" : "play";
-      $("paused").classList.toggle("hidden", state.mode !== "paused");
-    }
+    if (k === "p") togglePause();
     if (k === " " && !e.repeat) jumpBuffer = 0.15;
     if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
   });
@@ -872,6 +869,15 @@ uniform float uPhase;`)
       desc: (l) => (l ? "Puddle: bigger, lasts longer, more damage" : "NEW ABILITY [R]: drop a puddle that slows and melts blobs") },
   ];
 
+  const ICONS = {
+    hp: "💚", dmg: "🧪", rate: "🔫", speed: "👟", multi: "🔱", pierce: "📌", magnet: "🧲", gulp: "🥤",
+    acid: "☣️", splash: "💥", regen: "🌱", vamp: "🩸", spring: "🦘", stomp: "🐘", bounce: "🏀", homing: "🎯",
+    crit: "🍀", sticky: "🍯", buddy: "👾", trail: "☠️", armor: "🛡️", thorns: "🌵", airjump: "🫧", reform: "♻️",
+    cooldown: "⏱️", lightning: "⚡", meteor: "☄️", frost: "❄️", blackhole: "🕳️", dash: "💨", pound: "🔨",
+    nova: "✴️", puddle: "💧",
+  };
+  for (const u of UPGRADES) u.icon = ICONS[u.id] || "❔";
+
   const ABILITIES = [
     { id: "dash", label: "Shift", name: "Dash", cd: (l) => 3.5 - 0.5 * (l - 1) },
     { id: "pound", label: "Q", name: "Slam", cd: (l) => 7 - (l - 1) },
@@ -1360,7 +1366,7 @@ uniform float uPhase;`)
       const lvl = player.upgrades[u.id] || 0;
       const desc = typeof u.desc === "function" ? u.desc(lvl) : u.desc;
       el.className = `choice tier-${u.tier}`;
-      el.innerHTML = `<div class="key">[${i + 1}] ${"★".repeat(Object.keys(TIERS).indexOf(u.tier))}${u.tier === "common" ? "" : " "}${TIERS[u.tier].name.toUpperCase()}${u.ability ? " ABILITY" : ""}</div><div class="name">${u.name}</div><div class="desc">${desc}</div><div class="lvl">Lv ${lvl} → ${lvl + 1}</div>`;
+      el.innerHTML = `<div class="key">[${i + 1}] ${"★".repeat(Object.keys(TIERS).indexOf(u.tier))}${u.tier === "common" ? "" : " "}${TIERS[u.tier].name.toUpperCase()}${u.ability ? " ABILITY" : ""}</div><div class="icon">${u.icon}</div><div class="name">${u.name}</div><div class="desc">${desc}</div><div class="lvl">Lv ${lvl} → ${lvl + 1}</div>`;
       el.onclick = () => pickUpgrade(i);
       box.appendChild(el);
     });
@@ -1374,6 +1380,7 @@ uniform float uPhase;`)
     player.upgrades[u.id] = (player.upgrades[u.id] || 0) + 1;
     player.hp = Math.min(player.hp, player.maxHp);
     state.pendingLevels--;
+    renderUpgradeIcons();
     $("levelup").classList.add("hidden");
     state.mode = "play";
     if (state.pendingLevels > 0) openLevelUp();
@@ -1774,6 +1781,44 @@ uniform float uPhase;`)
     abilitySlots[a.id] = { el, cd: el.querySelector(".cd"), time: el.querySelector(".atime") };
   }
 
+  // Owned mutations (bottom left). Hover them while paused to read what they do.
+  function upgradeInfo(u) {
+    if (typeof u.desc !== "function") return u.desc;
+    return u.desc(0).replace(/^NEW ABILITY /, "Ability ");
+  }
+  function renderUpgradeIcons() {
+    const box = $("upgrade-icons");
+    box.innerHTML = "";
+    $("tooltip").classList.add("hidden");
+    for (const u of UPGRADES) {
+      const lvl = player.upgrades[u.id];
+      if (!lvl) continue;
+      const el = document.createElement("div");
+      el.className = `up-icon tier-${u.tier}`;
+      el.innerHTML = `${u.icon}<span class="ulvl">${lvl}</span>`;
+      el.onmouseenter = () => {
+        if (state.mode !== "paused") return;
+        const tip = $("tooltip");
+        tip.className = "";
+        tip.style.borderColor = getComputedStyle(el).borderColor;
+        tip.innerHTML = `<div class="tname">${u.icon} ${u.name}</div><div class="ttier">${TIERS[u.tier].name.toUpperCase()}${u.ability ? " ABILITY" : ""} &middot; Lv ${lvl} / ${u.max}</div>${upgradeInfo(u)}`;
+        const r = el.getBoundingClientRect();
+        tip.style.left = `${r.left}px`;
+        tip.style.bottom = `${innerHeight - r.top + 8}px`;
+      };
+      el.onmouseleave = () => $("tooltip").classList.add("hidden");
+      box.appendChild(el);
+    }
+  }
+
+  function togglePause() {
+    if (!state || (state.mode !== "play" && state.mode !== "paused")) return;
+    state.mode = state.mode === "play" ? "paused" : "play";
+    $("paused").classList.toggle("hidden", state.mode !== "paused");
+    if (state.mode !== "paused") $("tooltip").classList.add("hidden");
+  }
+  $("pause-btn").onclick = (e) => { e.currentTarget.blur(); togglePause(); };
+
   // ---------- Loop ----------
   let last = performance.now();
   function loop(now) {
@@ -1787,6 +1832,7 @@ uniform float uPhase;`)
       if (keys["arrowdown"]) cam.zoom = Math.min(1.8, cam.zoom + dt);
     }
     if (state && state.mode === "play") update(dt);
+    document.body.dataset.mode = state ? state.mode : "title";
     render(dt);
     requestAnimationFrame(loop);
   }
@@ -1795,6 +1841,7 @@ uniform float uPhase;`)
     for (const id of ["title", "gameover", "levelup", "paused"]) $(id).classList.add("hidden");
     cam.yaw = 0;
     reset();
+    renderUpgradeIcons();
   }
   $("start-btn").onclick = start;
   $("restart-btn").onclick = start;

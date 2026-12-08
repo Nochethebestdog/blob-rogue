@@ -38,7 +38,8 @@
 
   <div id="paused" class="overlay hidden">
     <h2>PAUSED</h2>
-    <p>Press P to resume</p>
+    <p>Press P or click &#9208; to resume</p>
+    <p class="small">Hover over your mutations in the bottom left to see what they do</p>
   </div>
 
   <div id="gameover" class="overlay hidden">
@@ -51,6 +52,10 @@
     </div>
     <button id="restart-btn">Try Again</button>
   </div>
+
+  <div id="upgrade-icons"></div>
+  <div id="tooltip" class="hidden"></div>
+  <button id="pause-btn" title="Pause (P)">&#9208;</button>
 
   <script src="game.js"></script>
 </body>
