@@ -952,18 +952,18 @@ uniform float uPhase;`)
     { id: "gulp", tier: "common", name: "Big Gulp", desc: "+25% juice from each drop", max: 5, apply: (p) => (p.juiceMult += 0.25) },
     { id: "regen", tier: "common", name: "Regrowth", desc: "Regenerate +1.5 HP/sec", max: 5, apply: (p) => (p.regen += 1.5) },
     { id: "acid", tier: "uncommon", name: "Acid Skin", desc: "Damage blobs touching you (+10 DPS)", max: 6, apply: (p) => (p.aura += 10) },
-    { id: "splash", tier: "rare", name: "Splash Goo", desc: "Goo explodes on hit (+30% splash)", max: 4, apply: (p) => (p.splash += 0.3) },
+    { id: "splash", tier: "uncommon", name: "Splash Goo", desc: "Goo explodes on hit (+30% splash)", max: 4, apply: (p) => (p.splash += 0.3) },
     { id: "vamp", tier: "uncommon", name: "Slurp Heal", desc: "Heal 2 HP per juice drop absorbed", max: 4, apply: (p) => (p.vamp += 2) },
     { id: "spring", tier: "common", name: "Spring Goo", desc: "Jump 15% higher", max: 4, apply: (p) => (p.jump *= 1.15) },
-    { id: "stomp", tier: "uncommon", name: "Heavy Landing", desc: "+60% stomp damage", max: 5, apply: (p) => (p.stompMult += 0.6) },
-    { id: "bounce", tier: "uncommon", name: "Bouncy Goo", desc: "Goo ricochets off walls and rocks (+1 bounce)", max: 3, apply: (p) => (p.bounces += 1) },
+    { id: "stomp", tier: "common", name: "Heavy Landing", desc: "+60% stomp damage", max: 5, apply: (p) => (p.stompMult += 0.6) },
+    { id: "bounce", tier: "common", name: "Bouncy Goo", desc: "Goo ricochets off walls and rocks (+1 bounce)", max: 3, apply: (p) => (p.bounces += 1) },
     { id: "homing", tier: "rare", name: "Seeker Goo", desc: "Goo curves toward nearby blobs", max: 3, apply: (p) => (p.homing += 1) },
-    { id: "crit", tier: "rare", name: "Lucky Glob", desc: "+10% chance for goo to deal double damage", max: 5, apply: (p) => (p.crit += 0.1) },
+    { id: "crit", tier: "uncommon", name: "Lucky Glob", desc: "+10% chance for goo to deal double damage", max: 5, apply: (p) => (p.crit += 0.1) },
     { id: "sticky", tier: "common", name: "Sticky Goo", desc: "Goo slows blobs it hits (+15% slow)", max: 3, apply: (p) => (p.sticky += 0.15) },
-    { id: "buddy", tier: "rare", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
-    { id: "trail", tier: "uncommon", name: "Toxic Trail", desc: "Leave a trail of toxic goo that hurts blobs (+8 DPS)", max: 4, apply: (p) => (p.trail += 8) },
-    { id: "thorns", tier: "uncommon", name: "Spiky Membrane", desc: "Blobs that hurt you take 20 damage back", max: 4, apply: (p) => (p.thorns += 20) },
-    { id: "airjump", tier: "rare", name: "Bubble Jump", desc: "+1 extra jump in mid-air", max: 2, apply: (p) => (p.airJumps += 1) },
+    { id: "buddy", tier: "uncommon", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
+    { id: "trail", tier: "rare", name: "Toxic Trail", desc: "Leave a trail of toxic goo that hurts blobs (+8 DPS)", max: 4, apply: (p) => (p.trail += 8) },
+    { id: "thorns", tier: "rare", name: "Spiky Membrane", desc: "Blobs that hurt you take 20 damage back", max: 4, apply: (p) => (p.thorns += 20) },
+    { id: "airjump", tier: "common", name: "Bubble Jump", desc: "+1 extra jump in mid-air", max: 2, apply: (p) => (p.airJumps += 1) },
     { id: "reform", tier: "epic", name: "Reform", desc: "When popped, reform once with 50% HP (+1 extra life)", max: 2, apply: (p) => (p.lives += 1) },
     { id: "cooldown", tier: "uncommon", name: "Quick Recovery", desc: "Abilities recharge 15% faster", max: 3, req: (p) => ABILITIES.some((a) => p.upgrades[a.id]), apply: (p) => (p.cdMult *= 0.85) },
     // Passive powers that trigger on their own.
@@ -976,13 +976,13 @@ uniform float uPhase;`)
     { id: "blackhole", tier: "legendary", name: "Black Hole", max: 3, apply: () => {},
       desc: (l) => (l ? "Black holes pull harder, last longer, crush more" : "Every 7 seconds, a black hole opens at your cursor and sucks blobs in") },
     // Active abilities: the first pick unlocks the ability, later picks power it up.
-    { id: "dash", tier: "epic", ability: true, name: "Slime Dash", max: 4, apply: () => {},
+    { id: "dash", tier: "rare", ability: true, name: "Slime Dash", max: 4, apply: () => {},
       desc: (l) => (l ? "Dash: -0.5s cooldown, +50% damage" : "NEW ABILITY [Shift]: dash through blobs, damaging them. Can't be hurt while dashing") },
     { id: "pound", tier: "rare", ability: true, name: "Ground Slam", max: 4, apply: () => {},
       desc: (l) => (l ? "Slam: -1s cooldown, bigger and stronger shockwave" : "NEW ABILITY [Q]: leap and slam down, sending out a shockwave") },
     { id: "nova", tier: "epic", ability: true, name: "Goo Nova", max: 4, apply: () => {},
       desc: (l) => (l ? "Nova: +4 globs, stronger, faster recharge" : "NEW ABILITY [E]: burst goo in every direction") },
-    { id: "puddle", tier: "rare", ability: true, name: "Sticky Puddle", max: 4, apply: () => {},
+    { id: "puddle", tier: "uncommon", ability: true, name: "Sticky Puddle", max: 4, apply: () => {},
       desc: (l) => (l ? "Puddle: bigger, lasts longer, more damage" : "NEW ABILITY [R]: drop a puddle that slows and melts blobs") },
   ];
 
@@ -1508,11 +1508,13 @@ uniform float uPhase;`)
       player.pound = null;
     }
 
-    // Blob buddies orbit you and bonk blobs they touch.
+    // Blob buddies circle you along the ground (riding over rocks) and bonk blobs they touch.
     player.orbs.length = 0;
+    const orbR = 9 + (player.r - player.baseR) * 0.1;
     for (let i = 0; i < player.orbiters; i++) {
       const a = state.time * 3.2 + (i / player.orbiters) * Math.PI * 2, R = player.r + 45;
-      player.orbs.push({ x: player.x + Math.cos(a) * R, y: player.y + Math.sin(a) * R, h: Math.max(10, player.z), r: 9 });
+      const x = player.x + Math.cos(a) * R, y = player.y + Math.sin(a) * R;
+      player.orbs.push({ x, y, h: groundHeight(x, y) + orbR * 0.85, r: orbR });
     }
     for (const e of state.enemies) {
       e.orbCd -= dt;
