@@ -855,7 +855,7 @@ uniform float uPhase;`)
     { id: "pierce", tier: "rare", name: "Piercing Glob", desc: "Goo passes through +1 blob", max: 4, apply: (p) => (p.pierce += 1) },
     { id: "magnet", tier: "common", name: "Juice Magnet", desc: "+60% juice pickup range", max: 5, apply: (p) => (p.magnet *= 1.6) },
     { id: "gulp", tier: "common", name: "Big Gulp", desc: "+25% juice from each drop", max: 5, apply: (p) => (p.juiceMult += 0.25) },
-    { id: "acid", tier: "uncommon", name: "Acid Skin", desc: "Damage blobs touching you (+10 DPS)", max: 6, apply: (p) => (p.aura += 10) },
+    { id: "acid", tier: "uncommon", name: "Acid Skin", desc: "Damage blobs touching you (+10 DPS). Once you're big enough to ooze through rocks, crystals and mushrooms, you absorb them", max: 6, apply: (p) => (p.aura += 10) },
     { id: "splash", tier: "uncommon", name: "Splash Goo", desc: "Goo explodes on hit (+30% splash)", max: 4, apply: (p) => (p.splash += 0.3) },
     { id: "regen", tier: "common", name: "Regrowth", desc: "Regenerate +1.5 HP/sec", max: 5, apply: (p) => (p.regen += 1.5) },
     { id: "vamp", tier: "rare", name: "Slurp Heal", desc: "Heal +0.5 HP per juice drop absorbed", max: 4, apply: (p) => (p.vamp += 0.5) },
