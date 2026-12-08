@@ -198,7 +198,7 @@ import(threeSource).then((THREE) => {
   // The world is infinite: the player starts at (0, 0) and terrain is generated in chunks around them.
   const CX = 0, CY = 0;
 
-  // ---------- Background: sky, mountains, clouds (they follow the camera so they're always far away) ----------
+  // ---------- Background: sky and clouds (they follow the camera so they're always far away) ----------
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(12000, 32, 16),
     new THREE.ShaderMaterial({
@@ -222,26 +222,6 @@ import(threeSource).then((THREE) => {
   const backdrop = new THREE.Group();
   scene.add(backdrop);
   const bgRng = mulberry32(7);
-  const mountainMats = ["#86aeb0", "#7aa2a6", "#93b9b8"].map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, flatShading: true, fog: false, roughness: 1 })
-  );
-  const snowMat = new THREE.MeshStandardMaterial({ color: "#f4fbff", flatShading: true, fog: false });
-  for (let i = 0; i < 46; i++) {
-    const a = (i / 46) * Math.PI * 2 + bgRng() * 0.1;
-    const R = 6200 + bgRng() * 1600, h = 600 + bgRng() * 900, w = 900 + bgRng() * 900;
-    const m = new THREE.Mesh(new THREE.ConeGeometry(w, h, 7), mountainMats[i % 3]);
-    m.position.set(Math.cos(a) * R, h / 2 - 40, Math.sin(a) * R);
-    m.rotation.y = bgRng() * 6;
-    backdrop.add(m);
-    if (h > 1100) {
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(w * 0.28, h * 0.28, 7), snowMat);
-      cap.position.set(m.position.x, h - 40 - h * 0.14 + 2, m.position.z);
-      cap.rotation.y = m.rotation.y;
-      cap.scale.setScalar(1.02);
-      backdrop.add(cap);
-    }
-  }
-
   const cloudMat = new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#dfeaf0", emissiveIntensity: 0.5, flatShading: true, fog: false });
   const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
   const clouds = [];
@@ -528,6 +508,7 @@ import(threeSource).then((THREE) => {
   // A vertex shader flattens the blob wherever it presses into a contact plane (ground, walls,
   // other blobs) and bulges it outward a bit so it looks like it keeps its volume.
   const MAX_PLANES = 6;
+  const MAX_SOLIDS = 4;
   // Simple sky-over-grass reflection map so the glossy goo doesn't get black edges.
   const blobEnv = (() => {
     const envScene = new THREE.Scene();
@@ -549,6 +530,9 @@ import(threeSource).then((THREE) => {
     const u = {
       uPlanes: { value: Array.from({ length: MAX_PLANES }, () => new THREE.Vector4()) },
       uPlaneCount: { value: 0 },
+      uSolidA: { value: Array.from({ length: MAX_SOLIDS }, () => new THREE.Vector4()) },
+      uSolidB: { value: Array.from({ length: MAX_SOLIDS }, () => new THREE.Vector4()) },
+      uSolidCount: { value: 0 },
       uCenter: { value: new THREE.Vector3() },
       uBase: { value: 0 },
       uBulge: { value: 0 },
@@ -565,6 +549,14 @@ import(threeSource).then((THREE) => {
         .replace("#include <common>", `#include <common>
 uniform vec4 uPlanes[${MAX_PLANES}];
 uniform int uPlaneCount;
+uniform vec4 uSolidA[${MAX_SOLIDS}];
+uniform vec4 uSolidB[${MAX_SOLIDS}];
+uniform int uSolidCount;
+// 2D distance to an obstacle footprint: a rounded box (center xz, half size, corner radius).
+float solidSdf(vec2 p, vec4 A, vec4 B) {
+  vec2 q = abs(p - A.xy) - A.zw;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - B.x;
+}
 uniform vec3 uCenter;
 uniform float uBase;
 uniform float uBulge;
@@ -595,6 +587,36 @@ uniform float uPhase;`)
   vNormal = normalize(mix(vNormal, (viewMatrix * vec4(rimN, 0.0)).xyz, low * min(1.0, uSpread * 2.5)));
   #endif
   wp = uCenter + rel;
+  // Goo flows around obstacles: points that would end up inside a rock/stem/wall get pushed
+  // smoothly out around its sides (wrapping it) or up over its top (draping), whichever is closer.
+  for (int i = 0; i < ${MAX_SOLIDS}; i++) {
+    if (i >= uSolidCount) break;
+    vec4 A = uSolidA[i], B = uSolidB[i];
+    float m = uRadius * 0.06, k = uRadius * 0.35;
+    float d = solidSdf(wp.xz, A, B);
+    float up = B.y + m - wp.y;
+    if (d > m + k || up < -k) continue;
+    vec2 e = vec2(0.5, 0.0);
+    vec2 g = normalize(vec2(solidSdf(wp.xz + e.xy, A, B) - solidSdf(wp.xz - e.xy, A, B),
+                            solidSdf(wp.xz + e.yx, A, B) - solidSdf(wp.xz - e.yx, A, B)) + 1e-6);
+    float hs = clamp(0.5 + 0.5 * (m - d) / k, 0.0, 1.0);
+    float sidePush = mix(d, m, hs) + k * hs * (1.0 - hs) - d;
+    float hu = clamp(0.5 + 0.5 * up / k, 0.0, 1.0);
+    float topPush = mix(-up, 0.0, hu) + k * hu * (1.0 - hu) + up;
+    vec3 n;
+    if (d < 0.0 && up < m - d) { wp.y += topPush * smoothstep(m + k, -k, d); n = vec3(0.0, 1.0, 0.0); }
+    else {
+      float w = 1.0 - smoothstep(-k * 0.5, k, -up);
+      // The displaced goo squeezes sideways, so it streams around both sides of the obstacle.
+      vec2 perp = vec2(-g.y, g.x);
+      float side = dot(wp.xz - uCenter.xz, perp);
+      wp.xz += (g + perp * sign(side) * 0.8) * sidePush * w;
+      n = vec3(g.x, 0.25, g.y);
+    }
+    #ifndef FLAT_SHADED
+    vNormal = normalize(mix(vNormal, (viewMatrix * vec4(normalize(n), 0.0)).xyz, clamp(sidePush / (uRadius * 0.4), 0.0, 0.6)));
+    #endif
+  }
   for (int i = 0; i < ${MAX_PLANES}; i++) {
     if (i >= uPlaneCount) break;
     float d = dot(uPlanes[i].xyz, wp) - uPlanes[i].w;
@@ -608,7 +630,7 @@ uniform float uPhase;`)
   transformed = (inverse(modelMatrix) * vec4(wp, 1.0)).xyz;
 }`);
     };
-    mat.customProgramCacheKey = () => "squish";
+    mat.customProgramCacheKey = () => "squish-flow";
     return mat;
   }
 
@@ -662,6 +684,16 @@ uniform float uPhase;`)
     let squish = 0;
     cs.forEach((c, i) => { u.uPlanes.value[i].set(c.nx, c.nu, c.nz, c.w); squish += c.comp; });
     u.uPlaneCount.value = cs.length;
+    let ns = 0;
+    for (const o of obstaclesNear(b.x, b.y, b.r * 1.5)) {
+      if (ns >= MAX_SOLIDS || o.h < b.z - b.r * 1.2) continue;
+      if (obstacleSurface(o, b.x, b.y).d > b.r * 1.5) continue;
+      if (o.kind === "circle") u.uSolidA.value[ns].set(o.x, o.y, 0, 0), u.uSolidB.value[ns].set(o.r, o.h, 0, 0);
+      else u.uSolidA.value[ns].set(o.x, o.y, o.hw, o.hh), u.uSolidB.value[ns].set(0, o.h, 0, 0);
+      ns++;
+    }
+    u.uSolidCount.value = ns;
+    squish += (b.flowSquish || 0) * 0.6;
     const bulge = Math.min(0.3, (squish / b.r) * 0.5);
     u.uBulge.value = bulge;
     m.face.scale.setScalar(1 + bulge);
@@ -706,7 +738,8 @@ uniform float uPhase;`)
     const maxPen = b.r * 0.5;
     if (pen > maxPen) { const c = pen - maxPen; b.x += nx * c; b.y += ny * c; b.z += nz * c; }
     const comp = Math.min(pen, maxPen);
-    addContact(b, nx, nz, ny, nx * b.x + nz * b.z + ny * b.y - (b.r - comp), comp);
+    if (nz > 0.5) addContact(b, nx, nz, ny, nx * b.x + nz * b.z + ny * b.y - (b.r - comp), comp);
+    else b.flowSquish = (b.flowSquish || 0) + comp;
     return pen;
   }
 
@@ -716,6 +749,7 @@ uniform float uPhase;`)
   function physicsStep(bodies, h, onTouch) {
     for (const b of bodies) {
       b.contacts.length = 0;
+      b.flowSquish = 0;
       b.grounded = false;
       b.vz -= PHYS.gravity * h;
       const pen = b.r - b.z;
@@ -965,7 +999,7 @@ uniform float uPhase;`)
       magnet: 90, juiceMult: 1, regen: 0, aura: 0, splash: 0, vamp: 0, jump: 560, stompMult: 1,
       bounces: 0, homing: 0, crit: 0, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
       cdMult: 1, cd: { dash: 0, pound: 0, nova: 0, puddle: 0 }, dash: null, pound: null, trailTimer: 0, orbs: [], rareT: { lightning: 1, meteor: 1, frost: 1, blackhole: 1 },
-      juice: 0, totalJuice: 0, level: 1, xpNeeded: 10, invuln: 0, upgrades: {},
+      juice: 0, totalJuice: 0, size: 18, level: 1, xpNeeded: 10, invuln: 0, upgrades: {},
     });
   }
 
@@ -1256,13 +1290,16 @@ uniform float uPhase;`)
     return true;
   }
 
+  const MAX_R = 100;
   function absorb(drop) {
     const v = drop.value * player.juiceMult;
     player.juice += v;
     player.totalJuice += v;
     player.hp = Math.min(player.maxHp, player.hp + player.vamp);
     // Grow with total juice absorbed (diminishing returns so you don't fill the screen).
-    player.r = player.baseR + Math.sqrt(player.totalJuice) * 1.6;
+    // Your body stops growing at MAX_R, but the Size number keeps counting up.
+    player.size = player.baseR + Math.sqrt(player.totalJuice) * 1.6;
+    player.r = Math.min(MAX_R, player.size);
     player.m = player.r * player.r;
     while (player.juice >= player.xpNeeded) {
       player.juice -= player.xpNeeded;
@@ -1658,7 +1695,7 @@ uniform float uPhase;`)
     $("xp-fill").style.width = `${(player.juice / player.xpNeeded) * 100}%`;
     $("xp-text").textContent = `Lv ${player.level}  —  Juice ${Math.floor(player.juice)} / ${player.xpNeeded}`;
     const t = Math.floor(state.time);
-    $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>${DIFFICULTIES[difficulty].name} &middot; Squished: ${state.kills} &middot; Size: ${Math.round(player.r)}<br>Area: ${biomeAt(player.x, player.y)}` +
+    $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>${DIFFICULTIES[difficulty].name} &middot; Squished: ${state.kills} &middot; Size: ${Math.round(player.size || player.r)}<br>Area: ${biomeAt(player.x, player.y)}` +
       (player.lives ? `<br>Extra lives: ${player.lives}` : "");
     for (const a of ABILITIES) {
       const l = player.upgrades[a.id] || 0, slot = abilitySlots[a.id];
