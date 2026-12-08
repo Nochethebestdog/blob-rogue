@@ -33,7 +33,7 @@ python3 build.py
   - 🟣 **Spitter**: keeps its distance and shoots goo
   - 🔵 **Splitter**: splits into two smaller blobs when popped
   - 🟠 **Brute**: big, slow, tanky, and drops lots of juice
-  - 🟢 **Bomber** (wave 8+): lobs goo bombs where you're standing (green circles show where). They leave a burning puddle that hurts and slows you.
+  - 🔷 **Bomber** (wave 8+): lobs goo bombs where you're standing (blue circles show where). They leave a burning puddle that hurts and slows you.
   - 🩷 **Gulper** (wave 11+): the biggest regular blob. It sucks you in toward it, then belches a fan of goo at you.
   - 👑 **Boss** (every 5th wave): a giant blob with a big health bar that drops a huge pile of juice. Every boss is one tier tougher than the last and unlocks a new attack. All its attacks get bigger, faster and more frequent, and it gets angry (attacks even faster) below half HP.
     - **Ground Slam** (all bosses): a red shockwave when it lands from a hop. Jump over it or get out of the way.
@@ -54,7 +54,7 @@ python3 build.py
   - 🟢 **Uncommon** (green): Acidic Spit, Rapid Squirt, Acid Skin, Rubbery Skin (take 15% less damage), Quick Recovery, Splash Goo, Luck (+10% luck per level: better odds for rarer mutations), Sticky Puddle
   - 🔵 **Rare** (blue): Split Spit, Piercing Glob, Seeker Goo, Ground Slam, Slime Dash, Toxic Trail, Spiky Membrane, Slurp Heal
   - 🟣 **Epic** (purple): Reform, Goo Nova, **Chain Lightning** (zaps a blob and chains to more), **Frost Pulse** (freezes everything around you)
-  - 🟠 **Legendary** (orange): **Goo Meteors** (exploding goo rains from the sky), **Black Hole** (opens at your cursor and sucks blobs in)
+  - 🟠 **Legendary** (orange): **Goo Meteors** (exploding goo rains from the sky), **Black Hole** (opens at a random spot around you and sucks blobs in)
 - **Abilities:** some level-up picks (marked ABILITY) unlock an active ability. Picking it again powers it up. Cooldowns show at the bottom of the screen.
   - **Slime Dash** (Shift): dash through blobs, damaging them. You can't be hurt while dashing.
   - **Ground Slam** (Q): leap up and slam down, sending out a shockwave.
@@ -62,7 +62,7 @@ python3 build.py
   - **Sticky Puddle** (R): drop a puddle that slows and melts blobs.
 - **Difficulty:** pick Easy, Normal or Hard on the title or game-over screen. Hard is full damage, Normal takes 2/3 damage and Easy takes 1/3. Your choice is remembered.
 - **Damage numbers:** a "-x" floats up and fades above any blob that takes damage (red for you). Getting hit again before it fades adds to the number and sends it back down to the start.
-- **Squishy physics:** every blob, including you, is a soft body. Blobs sag and spread out where they sit on the ground with a rounded, bead-like edge, stretch tall in the air, jiggle when they land, squash into each other and splat against walls and rocks. Enemies drop in from the sky and bounce on landing.
+- **Squishy physics:** every blob, including you, is a soft body. Blobs sag and spread out where they sit on the ground with a rounded, bead-like edge, stretch tall in the air, jiggle when they land, squash into each other (and visibly flatten against you when they push into you) and splat against walls and rocks. Enemies drop in from the sky and bounce on landing.
 - **Endless map:** the world has no edges. It is procedurally generated in chunks as you roam and is different every run. It has four biomes: Meadow, Rocky, Grove (giant mushrooms) and Crystal. The HUD shows which one you're in. Far-away chunks, enemies and juice are cleaned up so it stays smooth.
 - **Grow to climb:** rocks, walls and boulders block small blobs. Once you're big enough, you roll up and over them and can stand on top. Goo flies over low rocks, and mushroom caps are bouncy. Your goo flows and squeezes around obstacles and drapes over them like real slime. Once you're big enough (around size 40), you ooze right through small rocks, crystals and mushroom stems, and your body flows around them. Mushroom caps stay solid from above, so you can always bounce on them. Walls and big boulders always stay solid.
 - **Camera:** a 45° view that follows you. Spin it with the arrow keys; it zooms out as you grow.

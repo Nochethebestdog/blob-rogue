@@ -710,7 +710,8 @@ uniform float uPhase;`)
         const wa = b.m / (a.m + b.m), wb = 1 - wa; // lighter blob gets pushed (and squished) more
         const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny + (a.vz - b.vz) * nz;
         if (onTouch) onTouch(a, b, nz, nx, ny, vn);
-        let imp = (PHYS.contactK * pen / rmin) * h;
+        // Softer bodies (the player) let blobs sink in further so both sides visibly squish.
+        let imp = (PHYS.contactK * Math.min(a.soft || 1, b.soft || 1) * pen / rmin) * h;
         if (vn < 0) imp -= vn * Math.min(1, PHYS.contactDamp * h);
         a.vx += nx * imp * wa; a.vy += ny * imp * wa; a.vz += nz * imp * wa;
         b.vx -= nx * imp * wb; b.vy -= ny * imp * wb; b.vz -= nz * imp * wb;
@@ -883,7 +884,7 @@ uniform float uPhase;`)
     { id: "frost", tier: "epic", name: "Frost Pulse", max: 3, apply: () => {},
       desc: (l) => (l ? "Frost pulse reaches further, freezes longer, hits harder" : "Every 5 seconds, an icy pulse freezes and damages blobs around you") },
     { id: "blackhole", tier: "legendary", name: "Black Hole", max: 3, apply: () => {},
-      desc: (l) => (l ? "Black holes pull harder, last longer, crush more" : "Every 7 seconds, a black hole opens at your cursor and sucks blobs in") },
+      desc: (l) => (l ? "Black holes pull harder, last longer, crush more" : "Every 7 seconds, a black hole opens somewhere around you and sucks blobs in") },
     // Active abilities: the first pick unlocks the ability, later picks power it up.
     { id: "dash", tier: "rare", ability: true, name: "Slime Dash", max: 4, apply: () => {},
       desc: (l) => (l ? "Dash: -0.5s cooldown, +50% damage" : "NEW ABILITY [Shift]: dash through blobs, damaging them. Can't be hurt while dashing") },
@@ -920,7 +921,7 @@ uniform float uPhase;`)
     splitter: { color: "#00c8ff", r: 24, hp: 50, speed: 70,  dmg: 12, juice: 9,  minWave: 4, splits: true, hop: { every: [1, 1.6], power: 330 } },
     brute:    { color: "#ff7a00", r: 40, hp: 180, speed: 45, dmg: 25, juice: 30, minWave: 6, hop: { every: [2, 3], power: 420 }, sag: 0.56 },
     // Lobs goo bombs that land where you are and leave a burning, sticky puddle.
-    bomber:   { color: "#00e676", r: 50, hp: 260, speed: 40, dmg: 18, juice: 45, minWave: 8, bomber: true, sag: 0.56 },
+    bomber:   { color: "#2962ff", r: 50, hp: 260, speed: 40, dmg: 18, juice: 45, minWave: 8, bomber: true, sag: 0.56 },
     // Sucks you in toward its mouth, then belches a fan of goo at you.
     gulper:   { color: "#ff1fb4", r: 62, hp: 380, speed: 35, dmg: 30, juice: 65, minWave: 11, gulper: true, hop: { every: [2.5, 3.5], power: 380 }, sag: 0.55 },
     // Shows up on its own every BOSS_EVERY waves (never from normal spawns).
@@ -941,7 +942,7 @@ uniform float uPhase;`)
 
   function newPlayer() {
     return Object.assign(newBody(CX, CY, 18), {
-      baseR: 18, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
+      baseR: 18, soft: 0.3, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
       fireDelay: 0.45, fireTimer: 0, dmg: 10, dmgMult: 1, shots: 1, pierce: 0,
       magnet: 90, juiceMult: 1, dmgTaken: 1, regen: 0, aura: 0, splash: 0, vamp: 0.5, jump: 560, stompMult: 1,
       bounces: 0, homing: 0, crit: 0, luck: 1, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
@@ -1159,8 +1160,11 @@ uniform float uPhase;`)
 
     if (U.blackhole && T.blackhole <= 0) {
       const l = U.blackhole, life = 2.5 + 0.75 * l;
-      state.holes.push({ x: aim.x, y: aim.y, r: 180 + 40 * l, life, maxLife: life, pull: 500 + 150 * l, dps: 20 * l * dm });
-      state.puddles.push({ x: aim.x, y: aim.y, r: 180 + 40 * l, life, maxLife: life, dps: 0, slow: 0, color: "#6a2bb8" });
+      // Opens at a random spot around you.
+      const a = rand(0, Math.PI * 2), d = player.r + rand(80, 380);
+      const hx = player.x + Math.cos(a) * d, hy = player.y + Math.sin(a) * d;
+      state.holes.push({ x: hx, y: hy, r: 180 + 40 * l, life, maxLife: life, pull: 500 + 150 * l, dps: 20 * l * dm });
+      state.puddles.push({ x: hx, y: hy, r: 180 + 40 * l, life, maxLife: life, dps: 0, slow: 0, color: "#6a2bb8" });
       T.blackhole = 7;
     }
     for (const h of state.holes) {
@@ -1367,9 +1371,9 @@ uniform float uPhase;`)
         const fall = 1.1;
         for (let i = 0; i < 3; i++) {
           const x = player.x + player.vx * 0.4 + (i ? rand(-140, 140) : 0), y = player.y + player.vy * 0.4 + (i ? rand(-140, 140) : 0);
-          state.rings.push({ x, y, r: 50, maxR: 50, life: fall, maxLife: fall, color: "#00e676", fixed: true });
+          state.rings.push({ x, y, r: 50, maxR: 50, life: fall, maxLife: fall, color: "#2962ff", fixed: true });
           state.enemyBullets.push({ x: e.x, y: e.y, vx: (x - e.x) / fall, vy: (y - e.y) / fall, vh: 0, r: 14, dmg: e.dmg, life: fall + 1,
-            h: e.z + e.r, blast: 50, lob: { t: 0, fall, h0: e.z + e.r }, puddle: e.dmg * 0.6, color: "#00e676" });
+            h: e.z + e.r, blast: 50, lob: { t: 0, fall, h0: e.z + e.r }, puddle: e.dmg * 0.6, color: "#2962ff" });
         }
         splat(e.x, e.y, e.z + e.r, e.color, 10);
         A.n = 1;
