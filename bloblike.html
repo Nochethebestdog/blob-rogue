@@ -26,6 +26,10 @@ canvas { display: block; cursor: crosshair; }
 button { font-size: 22px; padding: 10px 28px; border: none; border-radius: 30px; background: #7dff9a; color: #113; cursor: pointer; font-weight: bold; }
 button:hover { background: #a8ffbb; }
 button:disabled { opacity: 0.6; cursor: default; }
+.difficulty { display: flex; gap: 10px; justify-content: center; margin: 4px 0 16px; }
+.diff-btn { font-size: 16px; padding: 6px 18px; background: rgba(255, 255, 255, 0.15); color: #fff; }
+.diff-btn:hover { background: rgba(255, 255, 255, 0.3); }
+.diff-btn.selected { background: #ffd93d; color: #113; }
 #title { background: #000a; }
 
 #choices { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
@@ -69,7 +73,12 @@ button:disabled { opacity: 0.6; cursor: default; }
   <div id="title" class="overlay">
     <h1>BLOBLIKE</h1>
     <p>Squish other blobs. Slurp their juice. Get BIG.</p>
-    <p class="small">WASD move &middot; Mouse aim &middot; Hold click to squirt goo &middot; Space jump (land on blobs to squish them!)<br>Shift / Q / E / R use abilities (unlock them by leveling up)<br>&larr; / &rarr; spin camera &middot; &uarr; / &darr; zoom &middot; P pause</p>
+    <p class="small">WASD move &middot; Mouse aim &middot; Goo auto-fires at your cursor &middot; Space jump (land on blobs to squish them!)<br>Shift / Q / E / R use abilities (unlock them by leveling up)<br>&larr; / &rarr; spin camera &middot; &uarr; / &darr; zoom &middot; P pause</p>
+    <div class="difficulty">
+      <button class="diff-btn" data-diff="easy">Easy</button>
+      <button class="diff-btn" data-diff="normal">Normal</button>
+      <button class="diff-btn" data-diff="hard">Hard</button>
+    </div>
     <button id="start-btn" disabled>Loading 3D...</button>
   </div>
 
@@ -81,6 +90,11 @@ button:disabled { opacity: 0.6; cursor: default; }
   <div id="gameover" class="overlay hidden">
     <h2>YOU GOT POPPED</h2>
     <div id="final-stats"></div>
+    <div class="difficulty">
+      <button class="diff-btn" data-diff="easy">Easy</button>
+      <button class="diff-btn" data-diff="normal">Normal</button>
+      <button class="diff-btn" data-diff="hard">Hard</button>
+    </div>
     <button id="restart-btn">Try Again</button>
   </div>
 
@@ -533,6 +547,7 @@ import(threeSource).then((THREE) => {
       uPlanes: { value: Array.from({ length: MAX_PLANES }, () => new THREE.Vector4()) },
       uPlaneCount: { value: 0 },
       uCenter: { value: new THREE.Vector3() },
+      uBase: { value: 0 },
       uBulge: { value: 0 },
       uRadius: { value: 1 },
       uSpread: { value: 0 },
@@ -548,6 +563,7 @@ import(threeSource).then((THREE) => {
 uniform vec4 uPlanes[${MAX_PLANES}];
 uniform int uPlaneCount;
 uniform vec3 uCenter;
+uniform float uBase;
 uniform float uBulge;
 uniform float uRadius;
 uniform float uSpread;
@@ -561,12 +577,19 @@ uniform float uPhase;`)
   // Jelly wobble: slow ripples across the surface.
   float wob = sin(uTime * 7.0 + uPhase + (rel.x * 2.5 + rel.z * 1.7) / uRadius) * sin(uTime * 5.3 + uPhase * 1.3 + rel.y * 2.0 / uRadius);
   rel *= 1.0 + uBulge + uWobble * wob;
-  // Goo sags: the part near the ground (y = 0) spreads outward like a puddle.
-  float low = 1.0 - smoothstep(0.0, uRadius * 0.85, uCenter.y + rel.y);
-  rel.xz *= 1.0 + uSpread * low * low;
+  // Goo sags: the part near whatever it's sitting on (uBase) spreads outward. The widest
+  // point sits a little above the ground and the very edge curls back under, so the rim
+  // is a rounded bead (like a water droplet) instead of a thin, sharp skirt.
+  float h = (uCenter.y + rel.y - uBase) / uRadius;
+  float low = 1.0 - smoothstep(0.0, 0.85, h);
+  float rim = 0.18;
+  float curl = sqrt(clamp(h / rim, 0.0, 1.0));
+  rel.xz *= 1.0 + uSpread * low * low * mix(0.45, 1.0, curl);
   #ifndef FLAT_SHADED
-  // Light the spread-out base like a rounded puddle edge instead of a dark underside.
-  vNormal = normalize(mix(vNormal, (viewMatrix * vec4(normalize(vec3(rel.x, uRadius * 0.7, rel.z)), 0.0)).xyz, low * min(1.0, uSpread * 2.5)));
+  // Normals follow the rounded rim: facing down-and-out below it, sideways at it, up-and-out above.
+  vec3 outward = normalize(vec3(rel.x, 0.0, rel.z) + vec3(1e-5, 0.0, 0.0));
+  vec3 rimN = normalize(outward + vec3(0.0, clamp((h - rim) / rim, -0.9, 1.4), 0.0));
+  vNormal = normalize(mix(vNormal, (viewMatrix * vec4(rimN, 0.0)).xyz, low * min(1.0, uSpread * 2.5)));
   #endif
   wp = uCenter + rel;
   for (int i = 0; i < ${MAX_PLANES}; i++) {
@@ -627,6 +650,7 @@ uniform float uPhase;`)
     m.face.rotation.y = -faceAngle;
     const u = m.mat.userData.u;
     u.uCenter.value.set(b.x, cy, b.y);
+    u.uBase.value = b.z - b.r;
     u.uRadius.value = b.r;
     u.uTime.value = blobTime;
     u.uSpread.value = 0.4 * clamp(1.6 - sq, 0, 1.2);
@@ -1070,9 +1094,20 @@ uniform float uPhase;`)
     }
   }
 
+  // Hard is the original game; Normal and Easy scale down damage taken.
+  const DIFFICULTIES = { easy: { name: "Easy", dmg: 1 / 3 }, normal: { name: "Normal", dmg: 2 / 3 }, hard: { name: "Hard", dmg: 1 } };
+  let difficulty = DIFFICULTIES[localStorage.getItem("bloblike-difficulty")] ? localStorage.getItem("bloblike-difficulty") : "normal";
+  function setDifficulty(d) {
+    difficulty = d;
+    localStorage.setItem("bloblike-difficulty", d);
+    for (const b of document.querySelectorAll(".diff-btn")) b.classList.toggle("selected", b.dataset.diff === d);
+  }
+  for (const b of document.querySelectorAll(".diff-btn")) b.onclick = () => setDifficulty(b.dataset.diff);
+  setDifficulty(difficulty);
+
   function hurtPlayer(amount) {
     if (player.invuln > 0) return false;
-    player.hp -= amount;
+    player.hp -= amount * DIFFICULTIES[difficulty].dmg;
     player.invuln = 0.5;
     state.shake = 12;
     splat(player.x, player.y, player.z, "#7dff9a", 10);
@@ -1146,6 +1181,7 @@ uniform float uPhase;`)
     state.mode = "over";
     const t = Math.floor(state.time);
     $("final-stats").innerHTML =
+      `Difficulty: ${DIFFICULTIES[difficulty].name}<br>` +
       `Survived: ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>` +
       `Wave reached: ${state.wave}<br>Blobs squished: ${state.kills}<br>` +
       `Level: ${player.level}<br>Juice slurped: ${Math.floor(player.totalJuice)}`;
@@ -1324,7 +1360,7 @@ uniform float uPhase;`)
 
     updateAim();
     player.fireTimer -= dt;
-    if (mouse.down && player.fireTimer <= 0) { shoot(); player.fireTimer = player.fireDelay; }
+    if (player.fireTimer <= 0) { shoot(); player.fireTimer = player.fireDelay; }
 
     // Goo bullets
     for (const b of state.bullets) {
@@ -1479,7 +1515,7 @@ uniform float uPhase;`)
     $("xp-fill").style.width = `${(player.juice / player.xpNeeded) * 100}%`;
     $("xp-text").textContent = `Lv ${player.level}  —  Juice ${Math.floor(player.juice)} / ${player.xpNeeded}`;
     const t = Math.floor(state.time);
-    $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>Squished: ${state.kills} &middot; Size: ${Math.round(player.r)}<br>Area: ${biomeAt(player.x, player.y)}` +
+    $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>${DIFFICULTIES[difficulty].name} &middot; Squished: ${state.kills} &middot; Size: ${Math.round(player.r)}<br>Area: ${biomeAt(player.x, player.y)}` +
       (player.lives ? `<br>Extra lives: ${player.lives}` : "");
     for (const a of ABILITIES) {
       const l = player.upgrades[a.id] || 0, slot = abilitySlots[a.id];

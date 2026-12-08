@@ -26,7 +26,12 @@
   <div id="title" class="overlay">
     <h1>BLOBLIKE</h1>
     <p>Squish other blobs. Slurp their juice. Get BIG.</p>
-    <p class="small">WASD move &middot; Mouse aim &middot; Hold click to squirt goo &middot; Space jump (land on blobs to squish them!)<br>Shift / Q / E / R use abilities (unlock them by leveling up)<br>&larr; / &rarr; spin camera &middot; &uarr; / &darr; zoom &middot; P pause</p>
+    <p class="small">WASD move &middot; Mouse aim &middot; Goo auto-fires at your cursor &middot; Space jump (land on blobs to squish them!)<br>Shift / Q / E / R use abilities (unlock them by leveling up)<br>&larr; / &rarr; spin camera &middot; &uarr; / &darr; zoom &middot; P pause</p>
+    <div class="difficulty">
+      <button class="diff-btn" data-diff="easy">Easy</button>
+      <button class="diff-btn" data-diff="normal">Normal</button>
+      <button class="diff-btn" data-diff="hard">Hard</button>
+    </div>
     <button id="start-btn" disabled>Loading 3D...</button>
   </div>
 
@@ -38,6 +43,11 @@
   <div id="gameover" class="overlay hidden">
     <h2>YOU GOT POPPED</h2>
     <div id="final-stats"></div>
+    <div class="difficulty">
+      <button class="diff-btn" data-diff="easy">Easy</button>
+      <button class="diff-btn" data-diff="normal">Normal</button>
+      <button class="diff-btn" data-diff="hard">Hard</button>
+    </div>
     <button id="restart-btn">Try Again</button>
   </div>
 

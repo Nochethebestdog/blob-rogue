@@ -19,6 +19,10 @@ canvas { display: block; cursor: crosshair; }
 button { font-size: 22px; padding: 10px 28px; border: none; border-radius: 30px; background: #7dff9a; color: #113; cursor: pointer; font-weight: bold; }
 button:hover { background: #a8ffbb; }
 button:disabled { opacity: 0.6; cursor: default; }
+.difficulty { display: flex; gap: 10px; justify-content: center; margin: 4px 0 16px; }
+.diff-btn { font-size: 16px; padding: 6px 18px; background: rgba(255, 255, 255, 0.15); color: #fff; }
+.diff-btn:hover { background: rgba(255, 255, 255, 0.3); }
+.diff-btn.selected { background: #ffd93d; color: #113; }
 #title { background: #000a; }
 
 #choices { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
