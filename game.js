@@ -888,7 +888,7 @@ uniform float uPhase;`)
     splitter: { color: "#4dd2ff", r: 24, hp: 50, speed: 70,  dmg: 12, juice: 9,  minWave: 4, splits: true, hop: { every: [1, 1.6], power: 330 } },
     brute:    { color: "#ff8c42", r: 40, hp: 180, speed: 45, dmg: 25, juice: 30, minWave: 6, hop: { every: [2, 3], power: 420 }, sag: 0.56 },
     // Shows up on its own every BOSS_EVERY waves (never from normal spawns).
-    boss:     { color: "#d7263d", r: 75, hp: 200, speed: 70, dmg: 30, juice: 300, minWave: Infinity, boss: true, hop: { every: [2.2, 3.2], power: 700 }, sag: 0.55 },
+    boss:     { color: "#d7263d", r: 75, hp: 200, speed: 70, dmg: 30, juice: 100, minWave: Infinity, boss: true, hop: { every: [2.2, 3.2], power: 700 }, sag: 0.55 },
   };
   const BOSS_EVERY = 5;
 
