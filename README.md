@@ -44,9 +44,10 @@ python3 build.py
       - **Quake**: three growing slams in a row. Time your jumps!
     - After wave 25 the Final Boss keeps coming back every 5 waves with no new attacks, just more health (+50% each time) and damage (+25% each time).
   - Tougher blobs drop more juice, and every blob drops more juice in later waves.
-- **Upgrades (mutations):** Thicker Goo, Acidic Spit, Rapid Squirt, Slippery, Split Spit, Piercing Glob, Juice Magnet, Big Gulp, Regrowth, Acid Skin, Splash Goo, Slurp Heal, Spring Goo (higher jumps), Heavy Landing (stronger stomps), Bouncy Goo (ricochets), Seeker Goo (homing), Lucky Glob (crits), Sticky Goo (slows), Blob Buddy (orbiting mini blobs), Toxic Trail, Spiky Membrane (thorns), Bubble Jump (double jump), Reform (extra life) and Quick Recovery (faster ability cooldowns).
+- **Healing:** you start out healing 0.5 HP per juice drop you absorb; each Slurp Heal level adds another +0.5.
+- **Upgrades (mutations):** Thicker Goo, Acidic Spit, Rapid Squirt, Slippery, Split Spit, Piercing Glob, Juice Magnet, Big Gulp, Acid Skin, Splash Goo, Slurp Heal, Spring Goo (higher jumps), Heavy Landing (stronger stomps), Bouncy Goo (ricochets), Seeker Goo (homing), Lucky Glob (crits), Sticky Goo (slows), Blob Buddy (orbiting mini blobs), Toxic Trail, Spiky Membrane (thorns), Bubble Jump (double jump), Reform (extra life) and Quick Recovery (faster ability cooldowns).
 - **Upgrade rarities:** every upgrade has a rarity, and better ones show up less often. The card color tells you which:
-  - ⚪ **Common** (gray): Thicker Goo, Slippery, Juice Magnet, Spring Goo, Regrowth, Big Gulp, Sticky Goo, Heavy Landing, Bouncy Goo, Bubble Jump
+  - ⚪ **Common** (gray): Thicker Goo, Slippery, Juice Magnet, Spring Goo, Big Gulp, Sticky Goo, Heavy Landing, Bouncy Goo, Bubble Jump
   - 🟢 **Uncommon** (green): Acidic Spit, Rapid Squirt, Acid Skin, Rubbery Skin (take 15% less damage), Quick Recovery, Splash Goo, Lucky Glob, Blob Buddy (mini blobs that circle you on the ground), Sticky Puddle
   - 🔵 **Rare** (blue): Split Spit, Piercing Glob, Seeker Goo, Ground Slam, Slime Dash, Toxic Trail, Spiky Membrane, Slurp Heal
   - 🟣 **Epic** (purple): Reform, Goo Nova, **Chain Lightning** (zaps a blob and chains to more), **Frost Pulse** (freezes everything around you)
