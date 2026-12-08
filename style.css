@@ -36,6 +36,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .choice.ability-choice { border-color: #ffd93d; background: #2b2a1d; }
 .choice.ability-choice:hover { background: #403c26; }
 .choice.ability-choice .name { color: #ffd93d; }
+.choice.rare-choice { border-color: #c77dff; background: #261a35; box-shadow: 0 0 18px #c77dff88; }
+.choice.rare-choice:hover { background: #352450; }
+.choice.rare-choice .name, .choice.rare-choice .key { color: #d9a6ff; }
 
 #abilities { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; }
 .ability { position: relative; width: 64px; height: 64px; border-radius: 14px; background: #0009; border: 3px solid #fff4; overflow: hidden; text-align: center; text-shadow: 0 1px 2px #000; }

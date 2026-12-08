@@ -26,7 +26,7 @@ python3 build.py
 
 ## Features
 
-- **Juice and growth:** popped blobs drop juice. Absorbing it gives you XP and makes your blob bigger. Bigger blobs hit harder but move a little slower.
+- **Juice and growth:** popped blobs drop juice. Absorbing it gives you XP and makes your blob bigger. Bigger blobs hit harder but move a little slower. Your body stops growing at size 100, but the Size counter keeps going up.
 - **Waves:** difficulty goes up every 30 seconds, and new enemy types appear as you go:
   - 🔴 **Slime**: a basic chaser
   - 🟡 **Zippy**: small and fast
@@ -34,6 +34,7 @@ python3 build.py
   - 🔵 **Splitter**: splits into two smaller blobs when popped
   - 🟠 **Brute**: big, slow, tanky, and drops lots of juice
 - **Upgrades (mutations):** Thicker Goo, Acidic Spit, Rapid Squirt, Slippery, Split Spit, Piercing Glob, Juice Magnet, Big Gulp, Regrowth, Acid Skin, Splash Goo, Slurp Heal, Spring Goo (higher jumps), Heavy Landing (stronger stomps), Bouncy Goo (ricochets), Seeker Goo (homing), Lucky Glob (crits), Sticky Goo (slows), Blob Buddy (orbiting mini blobs), Toxic Trail, Spiky Membrane (thorns), Bubble Jump (double jump), Reform (extra life) and Quick Recovery (faster ability cooldowns).
+- **★ Rare upgrades** (purple cards, ~1 in 9 level-ups): **Chain Lightning** (zaps a blob and chains to more), **Goo Meteors** (exploding goo rains from the sky), **Frost Pulse** (freezes everything around you) and **Black Hole** (opens at your cursor and sucks blobs in).
 - **Abilities:** some level-up picks (gold cards) unlock an active ability. Picking it again powers it up. Cooldowns show at the bottom of the screen.
   - **Slime Dash** (Shift): dash through blobs, damaging them. You can't be hurt while dashing.
   - **Ground Slam** (Q): leap up and slam down, sending out a shockwave.
@@ -42,7 +43,7 @@ python3 build.py
 - **Difficulty:** pick Easy, Normal or Hard on the title or game-over screen. Hard is full damage, Normal takes 2/3 damage and Easy takes 1/3. Your choice is remembered.
 - **Squishy physics:** every blob, including you, is a soft body. Blobs sag and spread out where they sit on the ground with a rounded, bead-like edge, stretch tall in the air, jiggle when they land, squash into each other and splat against walls and rocks. Enemies drop in from the sky and bounce on landing.
 - **Endless map:** the world has no edges. It is procedurally generated in chunks as you roam and is different every run. It has four biomes: Meadow, Rocky, Grove (giant mushrooms) and Crystal. The HUD shows which one you're in. Far-away chunks, enemies and juice are cleaned up so it stays smooth.
-- **Grow to climb:** rocks, walls and boulders block small blobs. Once you're big enough, you roll up and over them and can stand on top. Goo flies over low rocks, and mushroom caps are bouncy.
+- **Grow to climb:** rocks, walls and boulders block small blobs. Once you're big enough, you roll up and over them and can stand on top. Goo flies over low rocks, and mushroom caps are bouncy. Your goo flows and squeezes around obstacles and drapes over them like real slime.
 - **Camera:** a 45° view that follows you. Spin it with the arrow keys; it zooms out as you grow.
 - **Permadeath:** when you pop, the run is over.
 
