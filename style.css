@@ -110,3 +110,8 @@ body:not([data-mode="play"]):not([data-mode="paused"]):not([data-mode="levelup"]
 @keyframes twinkle { from { opacity: 0.35; transform: scale(0.9); } to { opacity: 1; transform: scale(1.1); } }
 @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-4px); } }
 @keyframes gold { to { background-position: 300% 0; } }
+
+#dmg-nums { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.dmg-num { position: absolute; left: 0; top: 0; font-size: 20px; font-weight: bold; color: #fff; text-shadow: 0 2px 0 #000, 0 0 6px #000; white-space: nowrap; will-change: transform, opacity; }
+.dmg-num.player { color: #ff4b4b; font-size: 24px; }
+body:not([data-mode="play"]):not([data-mode="paused"]):not([data-mode="levelup"]) #dmg-nums { display: none; }

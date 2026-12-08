@@ -81,6 +81,7 @@ import(threeSource).then((THREE) => {
 
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
+  const tmpVec = new THREE.Vector3();
   // The world is infinite: the player starts at (0, 0) and terrain is generated in chunks around them.
   const CX = 0, CY = 0;
 
@@ -948,6 +949,7 @@ uniform float uPhase;`)
   }
 
   function reset() {
+    clearDamageNumbers();
     if (state) for (const e of state.enemies) destroyEnemy(e);
     resetWorld((Math.random() * 2 ** 31) | 0);
     for (const k in abilityPress) delete abilityPress[k];
@@ -956,7 +958,7 @@ uniform float uPhase;`)
     cam.x = player.x; cam.y = player.y;
     state = {
       mode: "play", time: 0, wave: 1, waveTimer: 0, spawnTimer: 0, kills: 0,
-      enemies: [], bullets: [], enemyBullets: [], drops: [], particles: [], puddles: [], rings: [], bolts: [], meteors: [], holes: [], pendingLevels: 0, shake: 0,
+      enemies: [], bullets: [], enemyBullets: [], drops: [], particles: [], puddles: [], rings: [], bolts: [], meteors: [], holes: [], pendingLevels: 0, shake: 0, dmgNums: [],
     };
   }
 
@@ -1175,7 +1177,29 @@ uniform float uPhase;`)
     state.bolts = state.bolts.filter((b) => b.life > 0);
   }
 
+  // Floating "-x" damage numbers. Hitting the same blob again before its number fades
+  // adds to the total and sends the number back to its starting spot.
+  const DMG_NUM_LIFE = 0.9;
+  function showDamage(target, amount, isPlayer) {
+    if (amount <= 0) return;
+    let n = target.dmgNum;
+    if (!n || n.t >= DMG_NUM_LIFE) {
+      const el = document.createElement("div");
+      el.className = isPlayer ? "dmg-num player" : "dmg-num";
+      $("dmg-nums").appendChild(el);
+      n = target.dmgNum = { target, el, total: 0, t: 0, x: target.x, y: target.y, z: target.z, r: target.r, shown: "" };
+      state.dmgNums.push(n);
+    }
+    n.total += amount;
+    n.t = 0;
+  }
+  function clearDamageNumbers() {
+    $("dmg-nums").innerHTML = "";
+    if (state) state.dmgNums.length = 0;
+  }
+
   function damageEnemy(e, amount) {
+    if (!e.dead) showDamage(e, Math.min(amount, Math.max(0, e.hp)), false);
     e.hp -= amount;
     if (e.hp <= 0 && !e.dead) killEnemy(e);
   }
@@ -1384,7 +1408,9 @@ uniform float uPhase;`)
 
   function hurtPlayer(amount) {
     if (player.invuln > 0) return false;
-    player.hp -= amount * DIFFICULTIES[difficulty].dmg * player.dmgTaken;
+    const dealt = amount * DIFFICULTIES[difficulty].dmg * player.dmgTaken;
+    showDamage(player, dealt, true);
+    player.hp -= dealt;
     player.invuln = 0.5;
     state.shake = 12;
     splat(player.x, player.y, player.z, "#7dff9a", 10);
@@ -1775,6 +1801,17 @@ uniform float uPhase;`)
     }
     state.drops = state.drops.filter((j) => !j.taken && dist(j, player) < 2500);
 
+    for (const n of state.dmgNums) {
+      n.t += dt;
+      if (!n.target.dead) { n.x = n.target.x; n.y = n.target.y; n.z = n.target.z; n.r = n.target.r; }
+    }
+    state.dmgNums = state.dmgNums.filter((n) => {
+      if (n.t < DMG_NUM_LIFE) return true;
+      n.el.remove();
+      if (n.target.dmgNum === n) n.target.dmgNum = null;
+      return false;
+    });
+
     // Particles
     for (const p of state.particles) {
       p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.94; p.vy *= 0.94;
@@ -1837,6 +1874,14 @@ uniform float uPhase;`)
         o.position.set(h.x, 40, h.y); o.scale.setScalar(s); c.set("#1a0630");
       });
       drawBolts(state.bolts);
+      for (const n of state.dmgNums) {
+        const k = n.t / DMG_NUM_LIFE;
+        const v = tmpVec.set(n.x, n.z + n.r + 18 + k * 70, n.y).project(camera);
+        const text = `-${Math.max(1, Math.round(n.total))}`;
+        if (text !== n.shown) n.el.textContent = n.shown = text;
+        n.el.style.transform = `translate(${(v.x + 1) / 2 * innerWidth}px, ${(1 - v.y) / 2 * innerHeight}px) translate(-50%, -50%)`;
+        n.el.style.opacity = v.z < 1 ? 1 - k * k : 0;
+      }
 
       updateHud();
     } else {
