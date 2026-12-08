@@ -11,7 +11,6 @@ import(threeSource).then((THREE) => {
   const canvas = document.getElementById("game");
   const $ = (id) => document.getElementById(id);
 
-  const WORLD = { w: 3000, h: 3000 };
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -31,9 +30,11 @@ import(threeSource).then((THREE) => {
   const keys = {};
   const mouse = { nx: 0, ny: 0, down: false };
   let jumpBuffer = 0;
+  const abilityPress = {};
   addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
     keys[k] = true;
+    if (ABILITY_KEYS[k] && !e.repeat) abilityPress[ABILITY_KEYS[k]] = true;
     if (state && state.mode === "levelup" && ["1", "2", "3"].includes(e.key)) pickUpgrade(+e.key - 1);
     if (k === "p" && state && (state.mode === "play" || state.mode === "paused")) {
       state.mode = state.mode === "play" ? "paused" : "play";
@@ -83,9 +84,10 @@ import(threeSource).then((THREE) => {
 
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
-  const CX = WORLD.w / 2, CY = WORLD.h / 2;
+  // The world is infinite: the player starts at (0, 0) and terrain is generated in chunks around them.
+  const CX = 0, CY = 0;
 
-  // ---------- Background: sky, mountains, clouds, water ----------
+  // ---------- Background: sky, mountains, clouds (they follow the camera so they're always far away) ----------
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(12000, 32, 16),
     new THREE.ShaderMaterial({
@@ -106,6 +108,8 @@ import(threeSource).then((THREE) => {
   sky.renderOrder = -1;
   scene.add(sky);
 
+  const backdrop = new THREE.Group();
+  scene.add(backdrop);
   const bgRng = mulberry32(7);
   const mountainMats = ["#86aeb0", "#7aa2a6", "#93b9b8"].map(
     (c) => new THREE.MeshStandardMaterial({ color: c, flatShading: true, fog: false, roughness: 1 })
@@ -115,15 +119,15 @@ import(threeSource).then((THREE) => {
     const a = (i / 46) * Math.PI * 2 + bgRng() * 0.1;
     const R = 6200 + bgRng() * 1600, h = 600 + bgRng() * 900, w = 900 + bgRng() * 900;
     const m = new THREE.Mesh(new THREE.ConeGeometry(w, h, 7), mountainMats[i % 3]);
-    m.position.set(CX + Math.cos(a) * R, h / 2 - 40, CY + Math.sin(a) * R);
+    m.position.set(Math.cos(a) * R, h / 2 - 40, Math.sin(a) * R);
     m.rotation.y = bgRng() * 6;
-    scene.add(m);
+    backdrop.add(m);
     if (h > 1100) {
       const cap = new THREE.Mesh(new THREE.ConeGeometry(w * 0.28, h * 0.28, 7), snowMat);
       cap.position.set(m.position.x, h - 40 - h * 0.14 + 2, m.position.z);
       cap.rotation.y = m.rotation.y;
       cap.scale.setScalar(1.02);
-      scene.add(cap);
+      backdrop.add(cap);
     }
   }
 
@@ -140,20 +144,12 @@ import(threeSource).then((THREE) => {
       g.add(puff);
     }
     const a = bgRng() * Math.PI * 2, R = 1500 + bgRng() * 4500;
-    g.position.set(CX + Math.cos(a) * R, 1600 + bgRng() * 800, CY + Math.sin(a) * R);
-    scene.add(g);
+    g.position.set(Math.cos(a) * R, 1600 + bgRng() * 800, Math.sin(a) * R);
+    backdrop.add(g);
     clouds.push(g);
   }
 
-  const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(40000, 40000),
-    new THREE.MeshStandardMaterial({ color: "#2e86b5", roughness: 0.15, metalness: 0.2 })
-  );
-  water.rotation.x = -Math.PI / 2;
-  water.position.set(CX, -30, CY);
-  scene.add(water);
-
-  // ---------- Island (the arena floor) ----------
+  // ---------- Ground: one big grass plane that follows the camera ----------
   function makeGrassTexture() {
     const c = document.createElement("canvas");
     c.width = c.height = 256;
@@ -171,141 +167,209 @@ import(threeSource).then((THREE) => {
     t.anisotropy = 4;
     return t;
   }
-  const ISLAND_PAD = 300;
+  const GRASS_TILE = 160, GROUND_TILES = 90;
   const grassTex = makeGrassTexture();
-  grassTex.repeat.set((WORLD.w + ISLAND_PAD * 2) / 160, (WORLD.h + ISLAND_PAD * 2) / 160);
-  const dirtMat = new THREE.MeshStandardMaterial({ color: "#6b4f33", roughness: 1 });
-  const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 });
-  const island = new THREE.Mesh(
-    new THREE.BoxGeometry(WORLD.w + ISLAND_PAD * 2, 80, WORLD.h + ISLAND_PAD * 2),
-    [dirtMat, dirtMat, grassMat, dirtMat, dirtMat, dirtMat]
+  grassTex.repeat.set(GROUND_TILES, GROUND_TILES);
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(GRASS_TILE * GROUND_TILES, GRASS_TILE * GROUND_TILES),
+    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 })
   );
-  island.position.set(CX, -40, CY);
-  island.receiveShadow = true;
-  scene.add(island);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
 
-  // ---------- Map obstacles ----------
-  // Obstacles are solid for blobs, goo and spit. Shapes: circle {x, y, r} or box {x, y, hw, hh}.
-  const obstacles = [];
-  const mapRng = mulberry32(1337);
-  const mr = (a, b) => a + mapRng() * (b - a);
-
-  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-  const rockMats = ["#8b8f8a", "#7d8580", "#9a9b93"].map((c) => new THREE.MeshStandardMaterial({ color: c, flatShading: true, roughness: 0.9 }));
-  const stemMat = new THREE.MeshStandardMaterial({ color: "#f1e6cf", roughness: 0.8 });
-  const capMats = ["#e74c3c", "#9b59b6", "#e67e22"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }));
-  const dotMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.6 });
-  const crystalMat = new THREE.MeshStandardMaterial({ color: "#7fe7ff", emissive: "#1b6f8a", roughness: 0.1, metalness: 0.2, flatShading: true });
-  const wallMat = new THREE.MeshStandardMaterial({ color: "#a39887", roughness: 0.95 });
-
-  function solid(mesh) { mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); return mesh; }
-
-  function addRock(x, y, r) {
-    const m = solid(new THREE.Mesh(rockGeo, rockMats[Math.floor(mr(0, 3))]));
-    m.scale.set(r, r * mr(0.55, 0.9), r);
-    m.position.set(x, r * 0.25, y);
-    m.rotation.set(mr(0, 0.4), mr(0, 6), mr(0, 0.4));
-    obstacles.push({ kind: "circle", x, y, r: r * 0.92, reach: r });
-  }
-  function addMushroom(x, y, capR) {
-    const stemH = capR * 0.9;
-    const stem = solid(new THREE.Mesh(new THREE.CylinderGeometry(capR * 0.22, capR * 0.3, stemH, 10), stemMat));
-    stem.position.set(x, stemH / 2, y);
-    const cap = solid(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), capMats[Math.floor(mr(0, 3))]));
-    cap.scale.set(capR, capR * 0.6, capR);
-    cap.position.set(x, stemH * 0.92, y);
-    for (let i = 0; i < 6; i++) {
-      const a = mr(0, Math.PI * 2), t = mr(0.3, 1.1);
-      const dot = new THREE.Mesh(new THREE.SphereGeometry(capR * 0.1, 8, 6), dotMat);
-      dot.position.set(x + Math.sin(t) * Math.cos(a) * capR * 0.97, stemH * 0.92 + Math.cos(t) * capR * 0.58, y + Math.sin(t) * Math.sin(a) * capR * 0.97);
-      scene.add(dot);
-    }
-    obstacles.push({ kind: "circle", x, y, r: capR * 0.6, reach: capR });
-  }
-  function addCrystal(x, y, r) {
-    for (let i = 0; i < 4; i++) {
-      const h = r * mr(1.2, 2.6), w = r * mr(0.25, 0.4);
-      const c = solid(new THREE.Mesh(new THREE.ConeGeometry(1, 1, 6), crystalMat));
-      c.scale.set(w, h, w);
-      c.position.set(x + mr(-r, r) * 0.4, h / 2 - 4, y + mr(-r, r) * 0.4);
-      c.rotation.set(mr(-0.35, 0.35), mr(0, 6), mr(-0.35, 0.35));
-    }
-    obstacles.push({ kind: "circle", x, y, r: r * 0.8, reach: r });
-  }
-  function addWall(x, y, w, d) {
-    const m = solid(new THREE.Mesh(new THREE.BoxGeometry(w, 70, d), wallMat));
-    m.position.set(x, 35, y);
-    obstacles.push({ kind: "box", x, y, hw: w / 2, hh: d / 2, reach: Math.max(w, d) / 2 });
+  // Snapping to whole texture tiles keeps the grass locked to the world as the plane moves.
+  function followGround(x, y) {
+    ground.position.set(Math.round(x / GRASS_TILE) * GRASS_TILE, 0, Math.round(y / GRASS_TILE) * GRASS_TILE);
+    backdrop.position.set(x, 0, y);
   }
 
-  const placed = [];
-  function tryPlace(r, build) {
-    for (let t = 0; t < 40; t++) {
-      const x = mr(0, WORLD.w), y = mr(0, WORLD.h);
-      if (Math.hypot(x - CX, y - CY) < r + 260) continue;
-      if (x < r + 120 || y < r + 120 || x > WORLD.w - r - 120 || y > WORLD.h - r - 120) continue;
-      if (!placed.every((p) => Math.hypot(p.x - x, p.y - y) > p.r + r + 80)) continue;
-      placed.push({ x, y, r });
-      build(x, y);
-      return;
+  // ---------- Procedurally generated chunks ----------
+  // Obstacles are solid 3D shapes: a footprint (circle {r} or box {hw, hh}) extruded up to height h.
+  // Blobs whose bottom is above the top roll over them, and big blobs can climb onto them.
+  const CHUNK = 1000, MAX_REACH = 260;
+  const chunks = new Map();
+  const chunkKey = (cx, cy) => (cx + 32768) * 65536 + (cy + 32768);
+  let worldSeed = 1;
+
+  const solidLayer = { cast: true, receive: true };
+  const LAYERS = {
+    rock: { geo: new THREE.DodecahedronGeometry(1, 0), mat: new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }), ...solidLayer },
+    wall: { geo: new THREE.BoxGeometry(1, 1, 1), mat: new THREE.MeshStandardMaterial({ color: "#a39887", roughness: 0.95 }), ...solidLayer },
+    stem: { geo: new THREE.CylinderGeometry(0.22, 0.3, 1, 10), mat: new THREE.MeshStandardMaterial({ color: "#f1e6cf", roughness: 0.8 }), ...solidLayer },
+    cap: { geo: new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat: new THREE.MeshStandardMaterial({ roughness: 0.5 }), ...solidLayer },
+    dot: { geo: new THREE.SphereGeometry(1, 8, 6), mat: new THREE.MeshStandardMaterial({ roughness: 0.6 }), cast: false, receive: true },
+    crystal: { geo: new THREE.ConeGeometry(1, 1, 6), mat: new THREE.MeshStandardMaterial({ emissive: "#1b6f8a", roughness: 0.1, metalness: 0.2, flatShading: true }), ...solidLayer },
+    tuft: { geo: new THREE.ConeGeometry(4, 18, 4).translate(0, 9, 0), mat: new THREE.MeshStandardMaterial({ flatShading: true }), cast: false, receive: false },
+    flower: { geo: new THREE.SphereGeometry(5, 6, 4).translate(0, 6, 0), mat: new THREE.MeshStandardMaterial({ emissive: "#222222" }), cast: false, receive: false },
+  };
+  for (const L of Object.values(LAYERS)) { L.cap = 0; L.mesh = null; }
+
+  // Each chunk keeps its own matrices/colors; the visible instanced meshes are rebuilt from the loaded chunks.
+  function rebuildLayers() {
+    for (const [name, L] of Object.entries(LAYERS)) {
+      let total = 0;
+      for (const c of chunks.values()) total += c.inst[name] ? c.inst[name].n : 0;
+      if (total > L.cap) {
+        if (L.mesh) { scene.remove(L.mesh); L.mesh.dispose(); }
+        L.cap = Math.ceil(total * 1.5) + 16;
+        L.mesh = new THREE.InstancedMesh(L.geo, L.mat, L.cap);
+        L.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(L.cap * 3), 3);
+        L.mesh.castShadow = L.cast; L.mesh.receiveShadow = L.receive;
+        L.mesh.frustumCulled = false;
+        scene.add(L.mesh);
+      }
+      if (!L.mesh) continue;
+      let n = 0;
+      for (const c of chunks.values()) {
+        const d = c.inst[name];
+        if (!d) continue;
+        L.mesh.instanceMatrix.array.set(d.m, n * 16);
+        L.mesh.instanceColor.array.set(d.c, n * 3);
+        n += d.n;
+      }
+      L.mesh.count = n;
+      L.mesh.instanceMatrix.needsUpdate = true;
+      L.mesh.instanceColor.needsUpdate = true;
     }
   }
-  for (let i = 0; i < 10; i++) {
-    const len = mr(220, 420), horiz = mapRng() < 0.5;
-    tryPlace(len / 2, (x, y) => addWall(x, y, horiz ? len : 40, horiz ? 40 : len));
-  }
-  for (let i = 0; i < 40; i++) { const r = mr(35, 90); tryPlace(r, (x, y) => addRock(x, y, r)); }
-  for (let i = 0; i < 22; i++) { const r = mr(40, 65); tryPlace(r, (x, y) => addMushroom(x, y, r)); }
-  for (let i = 0; i < 12; i++) { const r = mr(28, 45); tryPlace(r, (x, y) => addCrystal(x, y, r)); }
 
-  // Border of big rocks around the edge of the arena (visual; the edge itself is a physics wall).
-  {
-    const spots = [];
-    for (let s = 0; s <= WORLD.w; s += 100) spots.push([s, -70], [s, WORLD.h + 70]);
-    for (let s = 100; s < WORLD.h; s += 100) spots.push([-70, s], [WORLD.w + 70, s]);
-    const border = new THREE.InstancedMesh(rockGeo, rockMats[0], spots.length);
-    border.castShadow = border.receiveShadow = true;
-    spots.forEach(([x, y], i) => {
-      const r = mr(65, 105);
-      dummy.position.set(x + mr(-15, 15), r * 0.2, y + mr(-15, 15));
-      dummy.rotation.set(mr(0, 0.5), mr(0, 6), mr(0, 0.5));
-      dummy.scale.set(r, r * mr(0.6, 1), r);
+  // Big regions share a biome so the world has distinct areas to explore.
+  const BIOMES = [
+    { name: "meadow",  walls: 0.3, rocks: 2,   boulders: 0.1, mush: 1,   crystals: 0.3, tufts: 300, flowers: 150, grass: [0.24, 0.34] },
+    { name: "rocky",   walls: 2.2, rocks: 8,   boulders: 0.9, mush: 0.4, crystals: 0.6, tufts: 160, flowers: 15,  grass: [0.18, 0.26] },
+    { name: "grove",   walls: 0.2, rocks: 1.5, boulders: 0.2, mush: 7,   crystals: 0.4, tufts: 280, flowers: 60,  grass: [0.26, 0.36], bigMush: true },
+    { name: "crystal", walls: 0.6, rocks: 3,   boulders: 0.4, mush: 0.4, crystals: 6,   tufts: 200, flowers: 40,  grass: [0.3, 0.42] },
+  ];
+  const hash2 = (a, b, s) => mulberry32((Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(s, 83492791)) | 0)();
+
+  const biomeOf = (cx, cy) => BIOMES[Math.floor(hash2(Math.floor(cx / 3), Math.floor(cy / 3), worldSeed) * BIOMES.length)];
+  const biomeAt = (x, y) => { const n = biomeOf(Math.floor(x / CHUNK), Math.floor(y / CHUNK)).name; return n[0].toUpperCase() + n.slice(1); };
+
+  function genChunk(cx, cy) {
+    const rng = mulberry32((Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663) ^ worldSeed) | 0);
+    const R = (a, b) => a + rng() * (b - a);
+    const count = (v) => Math.floor(v) + (rng() < v % 1 ? 1 : 0);
+    const biome = biomeOf(cx, cy);
+    const x0 = cx * CHUNK, y0 = cy * CHUNK;
+    const obs = [], placed = [], raw = {};
+
+    const put = (layer, color, px, py, pz, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
+      dummy.position.set(px, py, pz);
+      dummy.rotation.set(rx, ry, rz);
+      dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
-      border.setMatrixAt(i, dummy.matrix);
-      border.setColorAt(i, tmpColor.setHSL(0.3, 0.04, mr(0.42, 0.58)));
-    });
-    scene.add(border);
-  }
-
-  // Grass tufts and flowers (decoration only).
-  {
-    const tuftGeo = new THREE.ConeGeometry(4, 18, 4);
-    tuftGeo.translate(0, 9, 0);
-    const tufts = new THREE.InstancedMesh(tuftGeo, new THREE.MeshStandardMaterial({ flatShading: true }), 2500);
-    for (let i = 0; i < 2500; i++) {
-      dummy.position.set(mr(0, WORLD.w), 0, mr(0, WORLD.h));
-      dummy.rotation.set(0, mr(0, 6), 0);
-      dummy.scale.setScalar(mr(0.7, 1.5));
-      dummy.updateMatrix();
-      tufts.setMatrixAt(i, dummy.matrix);
-      tufts.setColorAt(i, tmpColor.setHSL(mr(0.22, 0.32), 0.55, mr(0.25, 0.4)));
+      const d = (raw[layer] ||= { m: [], c: [] });
+      d.m.push(...dummy.matrix.elements);
+      tmpColor.set(color);
+      d.c.push(tmpColor.r, tmpColor.g, tmpColor.b);
+    };
+    function tryPlace(r, build) {
+      for (let t = 0; t < 30; t++) {
+        const x = R(x0 + r + 30, x0 + CHUNK - r - 30), y = R(y0 + r + 30, y0 + CHUNK - r - 30);
+        if (Math.hypot(x - CX, y - CY) < r + 320) continue; // keep the start area clear
+        if (!placed.every((p) => Math.hypot(p.x - x, p.y - y) > p.r + r + 80)) continue;
+        placed.push({ x, y, r });
+        build(x, y);
+        return;
+      }
     }
-    scene.add(tufts);
-    const flowerGeo = new THREE.SphereGeometry(5, 6, 4);
-    flowerGeo.translate(0, 6, 0);
-    const flowers = new THREE.InstancedMesh(flowerGeo, new THREE.MeshStandardMaterial({ emissive: "#222222" }), 500);
+    const rockColors = ["#8b8f8a", "#7d8580", "#9a9b93"];
+    function addRock(x, y, r) {
+      const sy = R(0.55, 0.9);
+      put("rock", rockColors[Math.floor(R(0, 3))], x, r * 0.25, y, r, r * sy, r, R(0, 0.4), R(0, 6), R(0, 0.4));
+      obs.push({ kind: "circle", x, y, r: r * 0.92, reach: r, h: r * (0.25 + sy) * 0.92 });
+    }
+    function addMushroom(x, y, capR) {
+      const stemH = capR * 0.9, capY = stemH * 0.92;
+      put("stem", "#ffffff", x, stemH / 2, y, capR, stemH, capR);
+      put("cap", ["#e74c3c", "#9b59b6", "#e67e22"][Math.floor(R(0, 3))], x, capY, y, capR, capR * 0.6, capR);
+      for (let i = 0; i < 6; i++) {
+        const a = R(0, Math.PI * 2), t = R(0.3, 1.1), s = capR * 0.1;
+        put("dot", "#ffffff", x + Math.sin(t) * Math.cos(a) * capR * 0.97, capY + Math.cos(t) * capR * 0.58, y + Math.sin(t) * Math.sin(a) * capR * 0.97, s, s, s);
+      }
+      obs.push({ kind: "circle", x, y, r: capR * 0.85, reach: capR, h: capY + capR * 0.55, bouncy: true });
+    }
+    function addCrystal(x, y, r) {
+      let top = 0;
+      for (let i = 0; i < 4; i++) {
+        const h = r * R(1.2, 2.6), w = r * R(0.25, 0.4);
+        top = Math.max(top, h - 4);
+        put("crystal", "#7fe7ff", x + R(-r, r) * 0.4, h / 2 - 4, y + R(-r, r) * 0.4, w, h, w, R(-0.35, 0.35), R(0, 6), R(-0.35, 0.35));
+      }
+      obs.push({ kind: "circle", x, y, r: r * 0.8, reach: r, h: top * 0.85 });
+    }
+    function addWall(x, y, w, d) {
+      const h = R(50, 90);
+      put("wall", "#ffffff", x, h / 2, y, w, h, d);
+      obs.push({ kind: "box", x, y, hw: w / 2, hh: d / 2, reach: Math.max(w, d) / 2, h });
+    }
+
+    for (let i = count(biome.boulders); i--;) { const r = R(120, 200); tryPlace(r, (x, y) => addRock(x, y, r)); }
+    for (let i = count(biome.walls); i--;) {
+      const len = R(220, 420), horiz = rng() < 0.5;
+      tryPlace(len / 2, (x, y) => addWall(x, y, horiz ? len : 40, horiz ? 40 : len));
+    }
+    for (let i = count(biome.mush); i--;) { const r = biome.bigMush ? R(40, 110) : R(40, 65); tryPlace(r, (x, y) => addMushroom(x, y, r)); }
+    for (let i = count(biome.crystals); i--;) { const r = R(28, 50); tryPlace(r, (x, y) => addCrystal(x, y, r)); }
+    for (let i = count(biome.rocks); i--;) { const r = R(25, 90); tryPlace(r, (x, y) => addRock(x, y, r)); }
+
+    for (let i = 0; i < biome.tufts; i++) {
+      const s = R(0.7, 1.5);
+      put("tuft", tmpColor.setHSL(R(...biome.grass), 0.55, R(0.25, 0.4)).getHexString().padStart(7, "#"), x0 + R(0, CHUNK), 0, y0 + R(0, CHUNK), s, s, s, 0, R(0, 6), 0);
+    }
     const petals = ["#ffffff", "#ffd93d", "#ff8fc7", "#b9a4ff"];
-    for (let i = 0; i < 500; i++) {
-      dummy.position.set(mr(0, WORLD.w), 0, mr(0, WORLD.h));
-      dummy.scale.setScalar(mr(0.7, 1.2));
-      dummy.updateMatrix();
-      flowers.setMatrixAt(i, dummy.matrix);
-      flowers.setColorAt(i, tmpColor.set(petals[Math.floor(mr(0, 4))]));
+    for (let i = 0; i < biome.flowers; i++) {
+      const s = R(0.7, 1.2);
+      put("flower", petals[Math.floor(R(0, 4))], x0 + R(0, CHUNK), 0, y0 + R(0, CHUNK), s, s, s);
     }
-    scene.add(flowers);
+
+    const inst = {};
+    for (const k in raw) inst[k] = { m: new Float32Array(raw[k].m), c: new Float32Array(raw[k].c), n: raw[k].c.length / 3 };
+    return { cx, cy, obstacles: obs, inst, biome: biome.name };
   }
 
-  // Distance from (x, y) to an obstacle's surface plus the outward normal at the closest point.
+  // Load chunks near (x, y) and unload far ones. `budget` limits how many new chunks are built per call.
+  function updateChunks(x, y, radius, budget = 3) {
+    const ccx = Math.floor(x / CHUNK), ccy = Math.floor(y / CHUNK), n = Math.ceil(radius / CHUNK);
+    const want = [];
+    for (let cx = ccx - n; cx <= ccx + n; cx++) {
+      for (let cy = ccy - n; cy <= ccy + n; cy++) {
+        const d = Math.hypot((cx + 0.5) * CHUNK - x, (cy + 0.5) * CHUNK - y);
+        if (d < radius + CHUNK * 0.71 && !chunks.has(chunkKey(cx, cy))) want.push([d, cx, cy]);
+      }
+    }
+    let changed = false;
+    want.sort((a, b) => a[0] - b[0]);
+    for (const [, cx, cy] of want.slice(0, budget)) { chunks.set(chunkKey(cx, cy), genChunk(cx, cy)); changed = true; }
+    for (const [k, c] of chunks) {
+      if (Math.hypot((c.cx + 0.5) * CHUNK - x, (c.cy + 0.5) * CHUNK - y) > radius + CHUNK * 1.8) { chunks.delete(k); changed = true; }
+    }
+    if (changed) rebuildLayers();
+  }
+
+  function resetWorld(seed) {
+    worldSeed = seed;
+    chunks.clear();
+    updateChunks(CX, CY, 3000, Infinity);
+  }
+
+  // Obstacles whose bounds come within `pad` of (x, y). Returns a shared array: use it before calling again.
+  const nearBuf = [];
+  function obstaclesNear(x, y, pad) {
+    nearBuf.length = 0;
+    const m = pad + MAX_REACH;
+    const x1 = Math.floor((x + m) / CHUNK), y1 = Math.floor((y + m) / CHUNK);
+    for (let cx = Math.floor((x - m) / CHUNK); cx <= x1; cx++) {
+      for (let cy = Math.floor((y - m) / CHUNK); cy <= y1; cy++) {
+        const c = chunks.get(chunkKey(cx, cy));
+        if (c) for (const o of c.obstacles) if (near(o, x, y, pad)) nearBuf.push(o);
+      }
+    }
+    return nearBuf;
+  }
+
+  // Distance from (x, y) to an obstacle's footprint edge plus the outward normal at the closest point.
   function obstacleSurface(o, x, y) {
     if (o.kind === "circle") {
       const dx = x - o.x, dy = y - o.y, L = Math.hypot(dx, dy) || 1e-6;
@@ -317,21 +381,70 @@ import(threeSource).then((THREE) => {
     const px = o.hw - Math.abs(x - o.x), py = o.hh - Math.abs(y - o.y);
     return px < py ? { d: -px, nx: Math.sign(x - o.x) || 1, ny: 0 } : { d: -py, nx: 0, ny: Math.sign(y - o.y) || 1 };
   }
+  // Same, but in 3D against the whole solid (sides and flat top), for a point at height z.
+  function obstacleSurface3(o, x, y, z) {
+    const s = obstacleSurface(o, x, y);
+    const above = z - o.h;
+    if (above > 0) {
+      if (s.d <= 0) return { d: above, nx: 0, ny: 0, nz: 1 };
+      const L = Math.hypot(s.d, above);
+      return { d: L, nx: (s.nx * s.d) / L, ny: (s.ny * s.d) / L, nz: above / L };
+    }
+    if (s.d < 0 && -above < -s.d) return { d: above, nx: 0, ny: 0, nz: 1 };
+    return { d: s.d, nx: s.nx, ny: s.ny, nz: 0 };
+  }
   const near = (o, x, y, pad) => Math.abs(o.x - x) < o.reach + pad && Math.abs(o.y - y) < o.reach + pad;
-  const insideObstacle = (x, y, pad) => obstacles.some((o) => near(o, x, y, pad) && obstacleSurface(o, x, y).d < pad);
+  // Is something at height z (with radius pad) blocked by an obstacle?
+  const insideObstacle = (x, y, pad, z = 0) =>
+    obstaclesNear(x, y, pad).some((o) => o.h > z - pad && obstacleSurface(o, x, y).d < pad);
+  // Height of the top of whatever is under (x, y) (0 for open ground).
+  function groundHeight(x, y) {
+    let top = 0;
+    for (const o of obstaclesNear(x, y, 0)) if (o.h > top && obstacleSurface(o, x, y).d < 0) top = o.h;
+    return top;
+  }
+  // Surface a projectile is touching, or null. Projectiles fly over anything lower than them.
+  function bulletWall(b) {
+    for (const o of obstaclesNear(b.x, b.y, b.r)) {
+      if (o.h < b.h - b.r) continue;
+      const s = obstacleSurface(o, b.x, b.y);
+      if (s.d < b.r) return s;
+    }
+    return null;
+  }
 
   // ---------- Squishy blob material ----------
   // A vertex shader flattens the blob wherever it presses into a contact plane (ground, walls,
   // other blobs) and bulges it outward a bit so it looks like it keeps its volume.
   const MAX_PLANES = 6;
+  // Simple sky-over-grass reflection map so the glossy goo doesn't get black edges.
+  const blobEnv = (() => {
+    const envScene = new THREE.Scene();
+    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `varying vec3 vDir; void main() {
+        vec3 sky = mix(vec3(0.8, 0.9, 0.94), vec3(0.3, 0.56, 0.86), smoothstep(0.0, 0.6, vDir.y));
+        gl_FragColor = vec4(mix(vec3(0.3, 0.5, 0.22), sky, smoothstep(-0.15, 0.05, vDir.y)), 1.0);
+      }`,
+    })));
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const tex = pmrem.fromScene(envScene, 0.02).texture;
+    pmrem.dispose();
+    return tex;
+  })();
   function makeSquishMaterial(color) {
-    const mat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15 });
+    const mat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15, envMap: blobEnv, envMapIntensity: 0.6 });
     const u = {
       uPlanes: { value: Array.from({ length: MAX_PLANES }, () => new THREE.Vector4()) },
       uPlaneCount: { value: 0 },
       uCenter: { value: new THREE.Vector3() },
       uBulge: { value: 0 },
       uRadius: { value: 1 },
+      uSpread: { value: 0 },
+      uWobble: { value: 0 },
+      uTime: { value: 0 },
+      uPhase: { value: Math.random() * 100 },
     };
     mat.userData.u = u;
     mat.onBeforeCompile = (sh) => {
@@ -342,18 +455,33 @@ uniform vec4 uPlanes[${MAX_PLANES}];
 uniform int uPlaneCount;
 uniform vec3 uCenter;
 uniform float uBulge;
-uniform float uRadius;`)
+uniform float uRadius;
+uniform float uSpread;
+uniform float uWobble;
+uniform float uTime;
+uniform float uPhase;`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>
 {
   vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
-  wp = uCenter + (wp - uCenter) * (1.0 + uBulge);
+  vec3 rel = wp - uCenter;
+  // Jelly wobble: slow ripples across the surface.
+  float wob = sin(uTime * 7.0 + uPhase + (rel.x * 2.5 + rel.z * 1.7) / uRadius) * sin(uTime * 5.3 + uPhase * 1.3 + rel.y * 2.0 / uRadius);
+  rel *= 1.0 + uBulge + uWobble * wob;
+  // Goo sags: the part near the ground (y = 0) spreads outward like a puddle.
+  float low = 1.0 - smoothstep(0.0, uRadius * 0.85, uCenter.y + rel.y);
+  rel.xz *= 1.0 + uSpread * low * low;
+  #ifndef FLAT_SHADED
+  // Light the spread-out base like a rounded puddle edge instead of a dark underside.
+  vNormal = normalize(mix(vNormal, (viewMatrix * vec4(normalize(vec3(rel.x, uRadius * 0.7, rel.z)), 0.0)).xyz, low * min(1.0, uSpread * 2.5)));
+  #endif
+  wp = uCenter + rel;
   for (int i = 0; i < ${MAX_PLANES}; i++) {
     if (i >= uPlaneCount) break;
     float d = dot(uPlanes[i].xyz, wp) - uPlanes[i].w;
     if (d < 0.0) {
       wp -= uPlanes[i].xyz * d;
       #ifndef FLAT_SHADED
-      vNormal = normalize(mix(vNormal, (viewMatrix * vec4(-uPlanes[i].xyz, 0.0)).xyz, clamp(-d / (uRadius * 0.15), 0.0, 1.0)));
+      if (uPlanes[i].y < 0.9) vNormal = normalize(mix(vNormal, (viewMatrix * vec4(-uPlanes[i].xyz, 0.0)).xyz, clamp(-d / (uRadius * 0.15), 0.0, 1.0)));
       #endif
     }
   }
@@ -389,13 +517,26 @@ uniform float uRadius;`)
     return { group, body, face, mat };
   }
 
-  function poseBlob(b, m, faceAngle) {
-    m.group.position.set(b.x, b.z, b.y);
-    m.group.scale.setScalar(b.r);
+  // Visual squash & stretch: a springy height scale that sags when resting on something,
+  // stretches tall while flying up/down, and jiggles after landings. Volume is kept roughly
+  // constant, so a squashed blob gets wider. The bottom stays where the physics body touches.
+  let blobTime = 0;
+  function poseBlob(b, m, faceAngle, dt) {
+    const sag = b.sag || 0.66;
+    const target = b.grounded ? sag : 1 + Math.min(0.28, Math.abs(b.vz) / 2000);
+    b.sqv += ((target - b.sq) * 240 - b.sqv * 9) * dt;
+    b.sq = clamp(b.sq + b.sqv * dt, 0.45, 1.4);
+    const sq = b.sq, wide = 1 / Math.sqrt(sq);
+    const cy = b.z - b.r * (1 - sq);
+    m.group.position.set(b.x, cy, b.y);
+    m.group.scale.set(b.r * wide, b.r * sq, b.r * wide);
     m.face.rotation.y = -faceAngle;
     const u = m.mat.userData.u;
-    u.uCenter.value.set(b.x, b.z, b.y);
+    u.uCenter.value.set(b.x, cy, b.y);
     u.uRadius.value = b.r;
+    u.uTime.value = blobTime;
+    u.uSpread.value = 0.4 * clamp(1.6 - sq, 0, 1.2);
+    u.uWobble.value = 0.015 + Math.min(0.06, Math.abs(b.sqv) * 0.012);
     const cs = b.contacts.length > MAX_PLANES ? [...b.contacts].sort((p, q) => q.comp - p.comp).slice(0, MAX_PLANES) : b.contacts;
     let squish = 0;
     cs.forEach((c, i) => { u.uPlanes.value[i].set(c.nx, c.nu, c.nz, c.w); squish += c.comp; });
@@ -427,23 +568,29 @@ uniform float uRadius;`)
   const PHYS = { gravity: 1700, groundK: 11000, groundDamp: 9, contactK: 9000, contactDamp: 6, wallK: 14000, wallDamp: 10, step: 1 / 120 };
 
   function newBody(x, y, r) {
-    return { x, y, z: r, vx: 0, vy: 0, vz: 0, r, m: r * r, contacts: [], grounded: false, desX: 0, desY: 0, accel: 8 };
+    return { x, y, z: r, vx: 0, vy: 0, vz: 0, r, m: r * r, contacts: [], grounded: false, desX: 0, desY: 0, accel: 8, sq: 1, sqv: 0 };
   }
 
   function addContact(b, nx, nu, nz, w, comp) { b.contacts.push({ nx, nu, nz, w, comp }); }
 
-  function pushFromSurface(b, nx, ny, d, h) {
+  // Spring a blob out of a surface along the 3D normal (nx, ny, nz) where nz is up.
+  function pushFromSurface(b, nx, ny, nz, d, h) {
     const pen = b.r - d;
-    if (pen <= 0) return;
+    if (pen <= 0) return 0;
     const a = (PHYS.wallK * pen / b.r) * h;
-    b.vx += nx * a; b.vy += ny * a;
-    const vn = b.vx * nx + b.vy * ny;
-    if (vn < 0) { const damp = vn * Math.min(1, PHYS.wallDamp * h); b.vx -= nx * damp; b.vy -= ny * damp; }
+    b.vx += nx * a; b.vy += ny * a; b.vz += nz * a;
+    const vn = b.vx * nx + b.vy * ny + b.vz * nz;
+    if (vn < 0) { const damp = vn * Math.min(1, PHYS.wallDamp * h); b.vx -= nx * damp; b.vy -= ny * damp; b.vz -= nz * damp; }
+    if (nz > 0.5) { b.grounded = true; b.vz -= b.vz * Math.min(1, PHYS.groundDamp * h) * nz; }
     const maxPen = b.r * 0.5;
-    if (pen > maxPen) { b.x += nx * (pen - maxPen); b.y += ny * (pen - maxPen); }
+    if (pen > maxPen) { const c = pen - maxPen; b.x += nx * c; b.y += ny * c; b.z += nz * c; }
     const comp = Math.min(pen, maxPen);
-    addContact(b, nx, 0, ny, nx * b.x + ny * b.y - (b.r - comp), comp);
+    addContact(b, nx, nz, ny, nx * b.x + nz * b.z + ny * b.y - (b.r - comp), comp);
+    return pen;
   }
+
+  // Blobs can climb onto anything whose top is lower than this many radii above their bottom.
+  const CLIMB = 1.2;
 
   function physicsStep(bodies, h, onTouch) {
     for (const b of bodies) {
@@ -458,18 +605,23 @@ uniform float uRadius;`)
         if (pen > b.r * 0.6) { b.z = b.r * 0.4; b.vz = Math.max(0, b.vz); }
         addContact(b, 0, 1, 0, 0, Math.min(pen, b.r * 0.6));
       }
+      for (const o of obstaclesNear(b.x, b.y, b.r)) {
+        const s = obstacleSurface3(o, b.x, b.y, b.z);
+        if (s.d >= b.r) continue;
+        // Mushroom caps are trampolines.
+        if (o.bouncy && s.nz > 0.7 && b.vz < -150) b.vz = Math.max(820, -b.vz * 0.9);
+        // Step-up: pushing into something low enough (compared to your size) lifts you on top of it.
+        if (s.nz < 0.5) {
+          const step = o.h - (b.z - b.r);
+          if (step > 0 && step < b.r * CLIMB && b.desX * s.nx + b.desY * s.ny < 0) {
+            b.vz = Math.max(b.vz, Math.sqrt(2 * PHYS.gravity * (step + b.r * 0.15)));
+          }
+        }
+        pushFromSurface(b, s.nx, s.ny, s.nz, s.d, h);
+      }
       const k = Math.min(1, (b.grounded ? b.accel : b.accel * 0.25) * h);
       b.vx += (b.desX - b.vx) * k;
       b.vy += (b.desY - b.vy) * k;
-      for (const o of obstacles) {
-        if (!near(o, b.x, b.y, b.r)) continue;
-        const s = obstacleSurface(o, b.x, b.y);
-        pushFromSurface(b, s.nx, s.ny, s.d, h);
-      }
-      pushFromSurface(b, 1, 0, b.x, h);
-      pushFromSurface(b, -1, 0, WORLD.w - b.x, h);
-      pushFromSurface(b, 0, 1, b.y, h);
-      pushFromSurface(b, 0, -1, WORLD.h - b.y, h);
     }
 
     for (let i = 0; i < bodies.length; i++) {
@@ -515,8 +667,8 @@ uniform float uRadius;`)
   }
 
   // ---------- Pools for many small things ----------
-  function makePool(mat, max, shadow = false) {
-    const mesh = new THREE.InstancedMesh(sphereGeo, mat, max);
+  function makePool(mat, max, shadow = false, geo = sphereGeo) {
+    const mesh = new THREE.InstancedMesh(geo, mat, max);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.castShadow = shadow;
@@ -545,6 +697,13 @@ uniform float uRadius;`)
   const particlePool = makePool(new THREE.MeshStandardMaterial({ roughness: 0.4 }), 2000);
   const bulletPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#3a8a4a", roughness: 0.2 }), 600, true);
   const enemyBulletPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#5a2d8a", roughness: 0.2 }), 400, true);
+  const orbPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#1f6b34", roughness: 0.2 }), 16, true);
+  const puddleGeo = new THREE.CylinderGeometry(1, 1, 1, 28);
+  const puddlePool = makePool(new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.5, depthWrite: false, roughness: 0.15 }), 300, false, puddleGeo);
+  puddlePool.renderOrder = 1;
+  const ringGeo = new THREE.RingGeometry(0.82, 1, 48);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringPool = makePool(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }), 20, false, ringGeo);
 
   const auraRing = new THREE.Mesh(
     new THREE.RingGeometry(0.8, 1, 48),
@@ -569,6 +728,8 @@ uniform float uRadius;`)
     scene.fog.far = distance + 2800;
     sun.position.set(tx + 400, 1000, ty + 300);
     sun.target.position.set(tx, 0, ty);
+    followGround(tx, ty);
+    updateChunks(tx, ty, 2600 + distance * 0.5);
   }
 
   // ---------- Aim (mouse ray onto the ground) ----------
@@ -597,16 +758,45 @@ uniform float uRadius;`)
     { id: "vamp", name: "Slurp Heal", desc: "Heal 2 HP per juice drop absorbed", max: 4, apply: (p) => (p.vamp += 2) },
     { id: "spring", name: "Spring Goo", desc: "Jump 15% higher", max: 4, apply: (p) => (p.jump *= 1.15) },
     { id: "stomp", name: "Heavy Landing", desc: "+60% stomp damage", max: 5, apply: (p) => (p.stompMult += 0.6) },
+    { id: "bounce", name: "Bouncy Goo", desc: "Goo ricochets off walls and rocks (+1 bounce)", max: 3, apply: (p) => (p.bounces += 1) },
+    { id: "homing", name: "Seeker Goo", desc: "Goo curves toward nearby blobs", max: 3, apply: (p) => (p.homing += 1) },
+    { id: "crit", name: "Lucky Glob", desc: "+10% chance for goo to deal double damage", max: 5, apply: (p) => (p.crit += 0.1) },
+    { id: "sticky", name: "Sticky Goo", desc: "Goo slows blobs it hits (+15% slow)", max: 3, apply: (p) => (p.sticky += 0.15) },
+    { id: "buddy", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
+    { id: "trail", name: "Toxic Trail", desc: "Leave a trail of toxic goo that hurts blobs (+8 DPS)", max: 4, apply: (p) => (p.trail += 8) },
+    { id: "thorns", name: "Spiky Membrane", desc: "Blobs that hurt you take 20 damage back", max: 4, apply: (p) => (p.thorns += 20) },
+    { id: "airjump", name: "Bubble Jump", desc: "+1 extra jump in mid-air", max: 2, apply: (p) => (p.airJumps += 1) },
+    { id: "reform", name: "Reform", desc: "When popped, reform once with 50% HP (+1 extra life)", max: 2, apply: (p) => (p.lives += 1) },
+    { id: "cooldown", name: "Quick Recovery", desc: "Abilities recharge 15% faster", max: 3, req: (p) => ABILITIES.some((a) => p.upgrades[a.id]), apply: (p) => (p.cdMult *= 0.85) },
+    // Active abilities: the first pick unlocks the ability, later picks power it up.
+    { id: "dash", ability: true, name: "Slime Dash", max: 4, apply: () => {},
+      desc: (l) => (l ? "Dash: -0.5s cooldown, +50% damage" : "NEW ABILITY [Shift]: dash through blobs, damaging them. Can't be hurt while dashing") },
+    { id: "pound", ability: true, name: "Ground Slam", max: 4, apply: () => {},
+      desc: (l) => (l ? "Slam: -1s cooldown, bigger and stronger shockwave" : "NEW ABILITY [Q]: leap and slam down, sending out a shockwave") },
+    { id: "nova", ability: true, name: "Goo Nova", max: 4, apply: () => {},
+      desc: (l) => (l ? "Nova: +4 globs, stronger, faster recharge" : "NEW ABILITY [E]: burst goo in every direction") },
+    { id: "puddle", ability: true, name: "Sticky Puddle", max: 4, apply: () => {},
+      desc: (l) => (l ? "Puddle: bigger, lasts longer, more damage" : "NEW ABILITY [R]: drop a puddle that slows and melts blobs") },
   ];
+
+  const ABILITIES = [
+    { id: "dash", label: "Shift", name: "Dash", cd: (l) => 3.5 - 0.5 * (l - 1) },
+    { id: "pound", label: "Q", name: "Slam", cd: (l) => 7 - (l - 1) },
+    { id: "nova", label: "E", name: "Nova", cd: (l) => 6 - 0.8 * (l - 1) },
+    { id: "puddle", label: "R", name: "Puddle", cd: (l) => 10 - 1.5 * (l - 1) },
+  ];
+  const ABILITY_KEYS = { shift: "dash", q: "pound", e: "nova", r: "puddle" };
 
   // ---------- Enemy types ----------
   const ENEMIES = {
     slime:    { color: "#ff6b6b", r: 16, hp: 20, speed: 95,  dmg: 10, juice: 3,  minWave: 1, hop: { every: [0.7, 1.2], power: 380 } },
-    zippy:    { color: "#ffd93d", r: 11, hp: 10, speed: 170, dmg: 6,  juice: 2,  minWave: 2, accel: 10 },
+    zippy:    { color: "#ffd93d", r: 11, hp: 10, speed: 170, dmg: 6,  juice: 2,  minWave: 2, accel: 10, sag: 0.76 },
     spitter:  { color: "#b07dff", r: 18, hp: 30, speed: 60,  dmg: 8,  juice: 5,  minWave: 3, ranged: true },
     splitter: { color: "#4dd2ff", r: 24, hp: 50, speed: 70,  dmg: 12, juice: 6,  minWave: 4, splits: true, hop: { every: [1, 1.6], power: 330 } },
-    brute:    { color: "#ff8c42", r: 40, hp: 180, speed: 45, dmg: 25, juice: 18, minWave: 6, hop: { every: [2, 3], power: 420 } },
+    brute:    { color: "#ff8c42", r: 40, hp: 180, speed: 45, dmg: 25, juice: 18, minWave: 6, hop: { every: [2, 3], power: 420 }, sag: 0.56 },
   };
+
+  resetWorld((Math.random() * 2 ** 31) | 0);
 
   // ---------- State ----------
   let state, player;
@@ -618,17 +808,21 @@ uniform float uRadius;`)
       baseR: 18, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
       fireDelay: 0.45, fireTimer: 0, dmg: 10, dmgMult: 1, shots: 1, pierce: 0,
       magnet: 90, juiceMult: 1, regen: 0, aura: 0, splash: 0, vamp: 0, jump: 560, stompMult: 1,
+      bounces: 0, homing: 0, crit: 0, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
+      cdMult: 1, cd: { dash: 0, pound: 0, nova: 0, puddle: 0 }, dash: null, pound: null, trailTimer: 0, orbs: [],
       juice: 0, totalJuice: 0, level: 1, xpNeeded: 10, invuln: 0, upgrades: {},
     });
   }
 
   function reset() {
     if (state) for (const e of state.enemies) destroyEnemy(e);
+    resetWorld((Math.random() * 2 ** 31) | 0);
+    for (const k in abilityPress) delete abilityPress[k];
     player = newPlayer();
     cam.x = player.x; cam.y = player.y;
     state = {
       mode: "play", time: 0, wave: 1, waveTimer: 0, spawnTimer: 0, kills: 0,
-      enemies: [], bullets: [], enemyBullets: [], drops: [], particles: [], pendingLevels: 0, shake: 0,
+      enemies: [], bullets: [], enemyBullets: [], drops: [], particles: [], puddles: [], rings: [], pendingLevels: 0, shake: 0,
     };
   }
 
@@ -640,8 +834,8 @@ uniform float uRadius;`)
     if (x === undefined) {
       for (let tries = 0; tries < 12; tries++) {
         const ang = rand(0, Math.PI * 2), d = rand(650, 1000);
-        x = clamp(player.x + Math.cos(ang) * d, r + 20, WORLD.w - r - 20);
-        y = clamp(player.y + Math.sin(ang) * d, r + 20, WORLD.h - r - 20);
+        x = player.x + Math.cos(ang) * d;
+        y = player.y + Math.sin(ang) * d;
         if (!insideObstacle(x, y, r + 10)) break;
       }
     }
@@ -651,7 +845,8 @@ uniform float uRadius;`)
       type, hp, maxHp: hp, speed: t.speed * rand(0.9, 1.1), accel: t.accel || 6,
       dmg: t.dmg * (1 + (state.wave - 1) * 0.08), juice: t.juice * scale, color: t.color,
       ranged: t.ranged, splits: t.splits && scale >= 1, hop: t.hop, hopTimer: rand(0.3, 1.2),
-      shootTimer: rand(1, 3), flash: 0, face: 0, mesh: makeBlob(t.color), hpBar: makeHpBar(),
+      shootTimer: rand(1, 3), flash: 0, face: 0, slowT: 0, slowAmt: 0, orbCd: 0, sag: t.sag,
+      mesh: makeBlob(t.color), hpBar: makeHpBar(),
     });
     e.z = scale < 1 ? r : rand(250, 450);
     state.enemies.push(e);
@@ -674,8 +869,8 @@ uniform float uRadius;`)
   // Steer a walking blob around obstacles instead of grinding into them.
   function steer(b, dx, dy) {
     let sx = dx, sy = dy;
-    for (const o of obstacles) {
-      if (!near(o, b.x, b.y, b.r + 80)) continue;
+    for (const o of obstaclesNear(b.x, b.y, b.r + 80)) {
+      if (o.h - (b.z - b.r) < b.r * CLIMB * 0.8) continue; // small enough to climb over
       const s = obstacleSurface(o, b.x, b.y);
       const gap = s.d - b.r;
       const toward = -(s.nx * dx + s.ny * dy);
@@ -690,19 +885,65 @@ uniform float uRadius;`)
   }
 
   // ---------- Combat ----------
+  function fireBullet(a, dmgScale = 1) {
+    const speed = 560;
+    const crit = Math.random() < player.crit;
+    state.bullets.push({
+      x: player.x + Math.cos(a) * player.r, y: player.y + Math.sin(a) * player.r,
+      vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+      r: (5 + player.r * 0.12) * (crit ? 1.3 : 1),
+      dmg: player.dmg * player.dmgMult * (player.r / player.baseR) ** 0.5 * dmgScale * (crit ? 2 : 1),
+      pierce: player.pierce, bounces: player.bounces, crit, life: 1.4, hit: new Set(), h: Math.max(12, player.z),
+    });
+  }
+
   function shoot() {
     const base = Math.atan2(aim.y - player.y, aim.x - player.x);
     const spread = 0.18;
-    for (let i = 0; i < player.shots; i++) {
-      const a = base + (i - (player.shots - 1) / 2) * spread;
-      const speed = 560;
-      state.bullets.push({
-        x: player.x + Math.cos(a) * player.r, y: player.y + Math.sin(a) * player.r,
-        vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
-        r: 5 + player.r * 0.12, dmg: player.dmg * player.dmgMult * (player.r / player.baseR) ** 0.5,
-        pierce: player.pierce, life: 1.4, hit: new Set(), h: Math.max(12, player.z),
-      });
+    for (let i = 0; i < player.shots; i++) fireBullet(base + (i - (player.shots - 1) / 2) * spread);
+  }
+
+  function slowEnemy(e, amount, time) {
+    e.slowAmt = e.slowT > 0 ? Math.max(e.slowAmt, amount) : amount;
+    e.slowT = Math.max(e.slowT, time);
+  }
+
+  // Expanding ring that damages and flings every blob it reaches.
+  function shockwave(x, y, radius, dmg, knock, color) {
+    state.rings.push({ x, y, r: 10, maxR: radius, life: 0.35, maxLife: 0.35, color });
+    for (const e of state.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - x, dy = e.y - y, d = Math.hypot(dx, dy) || 1;
+      if (d > radius + e.r) continue;
+      damageEnemy(e, dmg * (1 - 0.5 * d / (radius + e.r)));
+      const kb = knock * Math.min(1.5, 18 / e.r);
+      e.vx += (dx / d) * kb; e.vy += (dy / d) * kb; e.vz += kb * 0.6;
     }
+  }
+
+  function useAbility(id) {
+    const l = player.upgrades[id] || 0;
+    if (!l || player.cd[id] > 0) return;
+    if (id === "dash") {
+      let dx = player.desX, dy = player.desY;
+      if (Math.hypot(dx, dy) < 1) { dx = aim.x - player.x; dy = aim.y - player.y; }
+      const L = Math.hypot(dx, dy) || 1;
+      player.dash = { t: 0.22, dx: dx / L, dy: dy / L, hit: new Set(), dmg: 20 * (1 + 0.5 * (l - 1)) };
+      player.invuln = Math.max(player.invuln, 0.35);
+    } else if (id === "pound") {
+      if (player.pound) return;
+      player.pound = { phase: player.grounded ? "rise" : "fall", t: 0.22, l };
+      if (player.grounded) player.vz = 650;
+    } else if (id === "nova") {
+      const n = 8 + 4 * l;
+      const off = rand(0, Math.PI * 2);
+      for (let i = 0; i < n; i++) fireBullet(off + (i / n) * Math.PI * 2, 0.6 + 0.2 * l);
+      splat(player.x, player.y, player.z, "#b5ffc5", 12);
+    } else if (id === "puddle") {
+      const life = 4 + l;
+      state.puddles.push({ x: player.x, y: player.y, r: 90 + 25 * l, life, maxLife: life, dps: 12 * l * player.dmgMult, slow: 0.5, color: "#3dff8b" });
+    }
+    player.cd[id] = ABILITIES.find((a) => a.id === id).cd(l) * player.cdMult;
   }
 
   function damageEnemy(e, amount) {
@@ -741,7 +982,16 @@ uniform float uRadius;`)
     player.invuln = 0.5;
     state.shake = 12;
     splat(player.x, player.y, player.z, "#7dff9a", 10);
-    if (player.hp <= 0) gameOver();
+    if (player.hp <= 0) {
+      if (player.lives > 0) {
+        player.lives--;
+        player.hp = player.maxHp * 0.5;
+        player.invuln = 2;
+        state.shake = 20;
+        splat(player.x, player.y, player.z, "#ffffff", 30);
+        shockwave(player.x, player.y, 260, 50 * player.dmgMult, 700, "#ffffff");
+      } else gameOver();
+    }
     return true;
   }
 
@@ -765,7 +1015,7 @@ uniform float uRadius;`)
   // ---------- Level up ----------
   let currentChoices = [];
   function openLevelUp() {
-    const pool = UPGRADES.filter((u) => (player.upgrades[u.id] || 0) < u.max);
+    const pool = UPGRADES.filter((u) => (player.upgrades[u.id] || 0) < u.max && (!u.req || u.req(player)));
     currentChoices = [];
     while (currentChoices.length < 3 && pool.length) {
       currentChoices.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
@@ -776,8 +1026,10 @@ uniform float uRadius;`)
     box.innerHTML = "";
     currentChoices.forEach((u, i) => {
       const el = document.createElement("div");
-      el.className = "choice";
-      el.innerHTML = `<div class="key">[${i + 1}]</div><div class="name">${u.name}</div><div class="desc">${u.desc}</div><div class="lvl">Lv ${(player.upgrades[u.id] || 0)} → ${(player.upgrades[u.id] || 0) + 1}</div>`;
+      const lvl = player.upgrades[u.id] || 0;
+      const desc = typeof u.desc === "function" ? u.desc(lvl) : u.desc;
+      el.className = "choice" + (u.ability ? " ability-choice" : "");
+      el.innerHTML = `<div class="key">[${i + 1}]${u.ability ? " ABILITY" : ""}</div><div class="name">${u.name}</div><div class="desc">${desc}</div><div class="lvl">Lv ${lvl} → ${lvl + 1}</div>`;
       el.onclick = () => pickUpgrade(i);
       box.appendChild(el);
     });
@@ -845,9 +1097,29 @@ uniform float uRadius;`)
     player.desX = (mx / len) * spd;
     player.desY = (my / len) * spd;
     jumpBuffer -= dt;
-    if (jumpBuffer > 0 && player.grounded) { player.vz = player.jump; jumpBuffer = 0; }
+    if (player.grounded) player.jumpsLeft = player.airJumps;
+    if (jumpBuffer > 0 && (player.grounded || player.jumpsLeft > 0)) {
+      if (!player.grounded) { player.jumpsLeft--; splat(player.x, player.y, player.z - player.r, "#b5ffc5", 8); }
+      player.vz = player.jump; jumpBuffer = 0;
+    }
     player.invuln -= dt;
     player.hp = Math.min(player.maxHp, player.hp + player.regen * dt);
+
+    // Active abilities
+    for (const a of ABILITIES) player.cd[a.id] = Math.max(0, player.cd[a.id] - dt);
+    for (const id in abilityPress) { useAbility(id); delete abilityPress[id]; }
+    if (player.dash) {
+      const spd = 950;
+      player.vx = player.desX = player.dash.dx * spd;
+      player.vy = player.desY = player.dash.dy * spd;
+      player.dash.t -= dt;
+      splat(player.x, player.y, player.z, "#7dff9a", 1);
+    }
+    if (player.pound) {
+      player.desX *= 0.3; player.desY *= 0.3;
+      if (player.pound.phase === "rise" && (player.pound.t -= dt) <= 0) player.pound.phase = "fall";
+      if (player.pound.phase === "fall") player.vz = Math.min(player.vz, -1500);
+    }
 
     // Enemy brains
     for (const e of state.enemies) {
@@ -855,7 +1127,9 @@ uniform float uRadius;`)
       let dirX = dx / d, dirY = dy / d;
       if (e.ranged && d < 260) { dirX = -dirX; dirY = -dirY; } // spitters keep distance
       [dirX, dirY] = steer(e, dirX, dirY);
-      e.desX = dirX * e.speed; e.desY = dirY * e.speed;
+      const slowMult = e.slowT > 0 ? 1 - e.slowAmt : 1;
+      e.slowT -= dt;
+      e.desX = dirX * e.speed * slowMult; e.desY = dirY * e.speed * slowMult;
       e.face = Math.atan2(dy, dx);
       e.flash -= dt;
       if (e.hop && e.grounded) {
@@ -886,10 +1160,73 @@ uniform float uRadius;`)
         state.shake = Math.max(state.shake, 6);
       } else if (e.touchPlayer && !e.dead && hurtPlayer(e.dmg)) {
         player.vx += e.touchPlayer.nx * 380; player.vy += e.touchPlayer.ny * 380; player.vz += 180;
+        if (player.thorns > 0) damageEnemy(e, player.thorns * player.dmgMult);
       }
       e.stompHit = 0; e.touchPlayer = null;
       if (player.aura > 0 && !e.dead && dist3(e, player) < e.r + player.r + 25) damageEnemy(e, player.aura * dt);
     }
+
+    // Dash: hurt every blob you plow through (once each).
+    if (player.dash) {
+      for (const e of state.enemies) {
+        if (e.dead || player.dash.hit.has(e) || dist3(e, player) > e.r + player.r + 12) continue;
+        player.dash.hit.add(e);
+        damageEnemy(e, player.dash.dmg * player.dmgMult * (player.r / player.baseR) ** 0.5);
+        const side = Math.random() < 0.5 ? 300 : -300;
+        e.vx += player.dash.dy * side; e.vy -= player.dash.dx * side; e.vz += 250;
+        splat(e.x, e.y, e.z, e.color, 8);
+      }
+      if (player.dash.t <= 0) player.dash = null;
+    }
+
+    // Ground slam lands -> shockwave.
+    if (player.pound && player.pound.phase === "fall" && player.grounded) {
+      const l = player.pound.l;
+      shockwave(player.x, player.y, 140 + 40 * l + player.r, 35 * (1 + 0.5 * (l - 1)) * player.dmgMult * (player.r / player.baseR) ** 0.5, 520, "#7dff9a");
+      splat(player.x, player.y, 5, "#7dff9a", 24);
+      state.shake = Math.max(state.shake, 16);
+      player.pound = null;
+    }
+
+    // Blob buddies orbit you and bonk blobs they touch.
+    player.orbs.length = 0;
+    for (let i = 0; i < player.orbiters; i++) {
+      const a = state.time * 3.2 + (i / player.orbiters) * Math.PI * 2, R = player.r + 45;
+      player.orbs.push({ x: player.x + Math.cos(a) * R, y: player.y + Math.sin(a) * R, h: Math.max(10, player.z), r: 9 });
+    }
+    for (const e of state.enemies) {
+      e.orbCd -= dt;
+      if (e.dead || e.orbCd > 0) continue;
+      for (const o of player.orbs) {
+        if (Math.hypot(o.x - e.x, o.y - e.y, o.h - e.z) > o.r + e.r) continue;
+        damageEnemy(e, 12 * player.dmgMult);
+        e.orbCd = 0.35;
+        const d = Math.hypot(e.x - player.x, e.y - player.y) || 1;
+        e.vx += ((e.x - player.x) / d) * 200; e.vy += ((e.y - player.y) / d) * 200;
+        splat(o.x, o.y, o.h, "#7dff9a", 3);
+        break;
+      }
+    }
+
+    // Toxic trail drops little puddles as you move.
+    player.trailTimer -= dt;
+    if (player.trail > 0 && player.trailTimer <= 0 && player.grounded && Math.hypot(player.vx, player.vy) > 60) {
+      player.trailTimer = 0.15;
+      state.puddles.push({ x: player.x, y: player.y, r: 20 + player.r * 0.5, life: 1.8, maxLife: 1.8, dps: player.trail * player.dmgMult, slow: 0, color: "#b6ff3d" });
+    }
+
+    // Puddles hurt (and maybe slow) blobs standing in them.
+    for (const p of state.puddles) {
+      p.life -= dt;
+      for (const e of state.enemies) {
+        if (e.dead || e.z > e.r * 1.6 || Math.hypot(e.x - p.x, e.y - p.y) > p.r + e.r * 0.5) continue;
+        damageEnemy(e, p.dps * dt);
+        if (p.slow) slowEnemy(e, p.slow, 0.2);
+      }
+    }
+    state.puddles = state.puddles.filter((p) => p.life > 0);
+    for (const r of state.rings) { r.life -= dt; r.r = r.maxR * (1 - (r.life / r.maxLife) ** 2); }
+    state.rings = state.rings.filter((r) => r.life > 0);
 
     updateAim();
     player.fireTimer -= dt;
@@ -897,12 +1234,39 @@ uniform float uRadius;`)
 
     // Goo bullets
     for (const b of state.bullets) {
+      if (player.homing > 0) {
+        let best = null, bd = 220 + 80 * player.homing;
+        for (const e of state.enemies) {
+          if (e.dead || b.hit.has(e)) continue;
+          const d = dist(b, e);
+          if (d < bd) { bd = d; best = e; }
+        }
+        if (best) {
+          const cur = Math.atan2(b.vy, b.vx), want = Math.atan2(best.y - b.y, best.x - b.x);
+          let diff = want - cur;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          const turn = clamp(diff, -player.homing * 3 * dt, player.homing * 3 * dt);
+          const sp = Math.hypot(b.vx, b.vy);
+          b.vx = Math.cos(cur + turn) * sp; b.vy = Math.sin(cur + turn) * sp;
+        }
+      }
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
-      if (insideObstacle(b.x, b.y, b.r)) { b.life = 0; splat(b.x, b.y, b.h, "#b5ffc5", 4); continue; }
+      const wall = bulletWall(b);
+      if (wall) {
+        if (b.bounces > 0) {
+          b.bounces--;
+          const vn = b.vx * wall.nx + b.vy * wall.ny;
+          if (vn < 0) { b.vx -= 2 * vn * wall.nx; b.vy -= 2 * vn * wall.ny; }
+          b.x += wall.nx * (b.r - wall.d); b.y += wall.ny * (b.r - wall.d);
+          splat(b.x, b.y, b.h, "#b5ffc5", 2);
+        } else { b.life = 0; splat(b.x, b.y, b.h, "#b5ffc5", 4); continue; }
+      }
       for (const e of state.enemies) {
         if (e.dead || b.hit.has(e) || dist(b, e) > b.r + e.r) continue;
         b.hit.add(e);
         damageEnemy(e, b.dmg);
+        if (player.sticky > 0) slowEnemy(e, player.sticky, 1.5);
+        if (b.crit) splat(b.x, b.y, b.h, "#fff36b", 6);
         // Knockback: small blobs get shoved more.
         const kb = 160 * Math.min(1.5, 18 / e.r);
         e.vx += (b.vx / 560) * kb; e.vy += (b.vy / 560) * kb; e.vz += 60;
@@ -917,13 +1281,14 @@ uniform float uRadius;`)
     }
     state.bullets = state.bullets.filter((b) => b.life > 0);
 
+    for (const e of state.enemies) if (!e.dead && dist(e, player) > 2200) { e.dead = e.gone = true; }
     for (const e of state.enemies) if (e.dead) destroyEnemy(e);
     state.enemies = state.enemies.filter((e) => !e.dead);
 
     // Enemy spit
     for (const b of state.enemyBullets) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
-      if (insideObstacle(b.x, b.y, b.r)) { b.life = 0; splat(b.x, b.y, b.h, "#d6a8ff", 4); continue; }
+      if (insideObstacle(b.x, b.y, b.r, b.h)) { b.life = 0; splat(b.x, b.y, b.h, "#d6a8ff", 4); continue; }
       if (dist(b, player) < b.r + player.r && Math.abs(b.h - player.z) < player.r + b.r) { hurtPlayer(b.dmg); b.life = 0; }
     }
     state.enemyBullets = state.enemyBullets.filter((b) => b.life > 0);
@@ -933,17 +1298,18 @@ uniform float uRadius;`)
       j.age += dt;
       j.vx *= 0.9; j.vy *= 0.9;
       j.vh -= GRAVITY * dt; j.h += j.vh * dt;
-      if (j.h < 5) { j.h = 5; j.vh = Math.abs(j.vh) * 0.4; }
+      const floor = groundHeight(j.x, j.y) + 5;
+      if (j.h < floor) { j.h = floor; j.vh = Math.abs(j.vh) * 0.4; }
       const d = dist(j, player);
       if (j.age > 0.3 && d < player.magnet + player.r) {
         const pull = 600 * (1 - d / (player.magnet + player.r + 1)) + 150;
         j.vx += ((player.x - j.x) / d) * pull * dt * 10;
         j.vy += ((player.y - j.y) / d) * pull * dt * 10;
       }
-      j.x = clamp(j.x + j.vx * dt, 5, WORLD.w - 5); j.y = clamp(j.y + j.vy * dt, 5, WORLD.h - 5);
+      j.x += j.vx * dt; j.y += j.vy * dt;
       if (d < player.r) { j.taken = true; absorb(j); }
     }
-    state.drops = state.drops.filter((j) => !j.taken);
+    state.drops = state.drops.filter((j) => !j.taken && dist(j, player) < 2500);
 
     // Particles
     for (const p of state.particles) {
@@ -960,7 +1326,8 @@ uniform float uRadius;`)
 
   // ---------- Render ----------
   function render(dt) {
-    for (const c of clouds) c.position.x += dt * 12;
+    for (const c of clouds) if ((c.position.x += dt * 12) > 6500) c.position.x -= 13000;
+    blobTime += dt;
 
     if (state) {
       const zoom = (1 + (player.r - player.baseR) / 70) * cam.zoom; // zoom out as you grow
@@ -968,7 +1335,7 @@ uniform float uRadius;`)
       placeCamera(cam.x + sx, cam.y + sy, 800 * zoom, PITCH);
 
       const aimAngle = Math.atan2(aim.y - player.y, aim.x - player.x);
-      poseBlob(player, playerMesh, aimAngle);
+      poseBlob(player, playerMesh, aimAngle, dt);
       playerMesh.group.visible = !(player.invuln > 0 && Math.floor(state.time * 20) % 2);
 
       auraRing.visible = player.aura > 0;
@@ -976,8 +1343,8 @@ uniform float uRadius;`)
       auraRing.scale.setScalar(player.r + 25);
 
       for (const e of state.enemies) {
-        poseBlob(e, e.mesh, e.face);
-        e.mesh.mat.emissive.set(e.flash > 0 ? "#ffffff" : "#000000");
+        poseBlob(e, e.mesh, e.face, dt);
+        e.mesh.mat.emissive.set(e.flash > 0 ? "#ffffff" : e.slowT > 0 ? "#1d5a2c" : "#000000");
         const show = e.hp < e.maxHp;
         const { bg, fg } = e.hpBar;
         bg.visible = fg.visible = show;
@@ -990,8 +1357,14 @@ uniform float uRadius;`)
 
       fillPool(dropPool, state.drops, (j, o, c) => { o.position.set(j.x, j.h, j.y); o.scale.setScalar(5); c.set(j.color); });
       fillPool(particlePool, state.particles, (p, o, c) => { o.position.set(p.x, p.h, p.y); o.scale.setScalar(p.r * clamp(p.life * 2, 0, 1)); c.set(p.color); });
-      fillPool(bulletPool, state.bullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set("#b5ffc5"); });
+      fillPool(bulletPool, state.bullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set(b.crit ? "#fff36b" : "#b5ffc5"); });
       fillPool(enemyBulletPool, state.enemyBullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set("#d6a8ff"); });
+      fillPool(orbPool, player.orbs, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.set(b.r * 1.15, b.r * 0.85, b.r * 1.15); c.set("#7dff9a"); });
+      fillPool(puddlePool, state.puddles, (p, o, c) => {
+        const s = p.r * Math.min(1, (p.maxLife - p.life) * 6 + 0.3) * Math.min(1, p.life * 2 + 0.2);
+        o.position.set(p.x, 1 + (p.slow ? 0.5 : 0), p.y); o.scale.set(s, 1, s); c.set(p.color);
+      });
+      fillPool(ringPool, state.rings, (r, o, c) => { o.position.set(r.x, 4, r.y); o.scale.set(r.r, 1, r.r); c.set(r.color); });
 
       updateHud();
     } else {
@@ -1001,7 +1374,7 @@ uniform float uRadius;`)
       if (titleHop <= 0 && titleBlob.grounded) { titleBlob.vz = 520; titleHop = 1.4; }
       simulate([titleBlob], dt);
       placeCamera(CX, CY, 520, 0.3);
-      poseBlob(titleBlob, playerMesh, Math.PI / 2 - cam.yaw);
+      poseBlob(titleBlob, playerMesh, Math.PI / 2 - cam.yaw, dt);
     }
     renderer.render(scene, camera);
   }
@@ -1012,7 +1385,27 @@ uniform float uRadius;`)
     $("xp-fill").style.width = `${(player.juice / player.xpNeeded) * 100}%`;
     $("xp-text").textContent = `Lv ${player.level}  —  Juice ${Math.floor(player.juice)} / ${player.xpNeeded}`;
     const t = Math.floor(state.time);
-    $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>Squished: ${state.kills} &middot; Size: ${Math.round(player.r)}`;
+    $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>Squished: ${state.kills} &middot; Size: ${Math.round(player.r)}<br>Area: ${biomeAt(player.x, player.y)}` +
+      (player.lives ? `<br>Extra lives: ${player.lives}` : "");
+    for (const a of ABILITIES) {
+      const l = player.upgrades[a.id] || 0, slot = abilitySlots[a.id];
+      slot.el.style.display = l ? "" : "none";
+      if (!l) continue;
+      const cd = player.cd[a.id];
+      slot.cd.style.height = `${clamp(cd / (a.cd(l) * player.cdMult), 0, 1) * 100}%`;
+      slot.time.textContent = cd > 0 ? cd.toFixed(1) : "";
+      slot.el.classList.toggle("ready", cd <= 0);
+    }
+  }
+
+  const abilitySlots = {};
+  for (const a of ABILITIES) {
+    const el = document.createElement("div");
+    el.className = "ability";
+    el.style.display = "none";
+    el.innerHTML = `<div class="cd"></div><div class="akey">${a.label}</div><div class="aname">${a.name}</div><div class="atime"></div>`;
+    $("abilities").appendChild(el);
+    abilitySlots[a.id] = { el, cd: el.querySelector(".cd"), time: el.querySelector(".atime") };
   }
 
   // ---------- Loop ----------
@@ -1047,7 +1440,9 @@ uniform float uRadius;`)
     get state() { return state; },
     get player() { return player; },
     cam,
-    obstacles,
+    get obstacles() { return [...chunks.values()].flatMap((c) => c.obstacles); },
+    chunks,
+    step: (dt) => update(dt),
     worldToScreen(x, y, z = 0) {
       const v = new THREE.Vector3(x, z, y).project(camera);
       return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
