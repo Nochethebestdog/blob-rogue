@@ -890,7 +890,10 @@ uniform float uPhase;`)
     // Shows up on its own every BOSS_EVERY waves (never from normal spawns).
     boss:     { color: "#d7263d", r: 75, hp: 200, speed: 70, dmg: 30, juice: 100, minWave: Infinity, boss: true, hop: { every: [2.2, 3.2], power: 700 }, sag: 0.55 },
   };
+  ENEMIES.finalBoss = { ...ENEMIES.boss, color: "#6a2c9e" };
   const BOSS_EVERY = 5;
+  // Wave 25's boss is the final boss: it has every attack. Bosses after it only get more health and damage.
+  const FINAL_TIER = 5;
   const BOSS_JUICE_GROWTH = 1.75;
 
   resetWorld((Math.random() * 2 ** 31) | 0);
@@ -1155,7 +1158,7 @@ uniform float uPhase;`)
       const a = rand(0, Math.PI * 2), s = rand(40, e.boss ? 320 : 160);
       state.drops.push({ x: e.x, y: e.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: e.color, value: e.juice / drops, age: 0, h: e.z, vh: rand(150, 300) });
     }
-    if (e.boss) { state.shake = Math.max(state.shake, 25); showBanner("BOSS SQUISHED!"); }
+    if (e.boss) { state.shake = Math.max(state.shake, 25); showBanner(e.type === "finalBoss" ? "FINAL BOSS SQUISHED!" : "BOSS SQUISHED!"); }
     if (e.splits) {
       for (let i = 0; i < 2; i++) {
         const piece = spawnEnemy(e.type, e.x + rand(-15, 15), e.y + rand(-15, 15), 0.45);
@@ -1191,6 +1194,8 @@ uniform float uPhase;`)
     { id: "charge", tier: 2 }, // flashes, then rams straight at you
     { id: "rain", tier: 3 },   // goo globs fall where you're standing (red circles show where)
     { id: "spiral", tier: 4 }, // a spinning stream of goo
+    { id: "summon", tier: 5 }, // calls in a pack of minions
+    { id: "quake", tier: 5 },  // three growing slams in a row: time your jumps
   ];
   function bossShot(e, a, speed, tier) {
     state.enemyBullets.push({ x: e.x + Math.cos(a) * e.r, y: e.y + Math.sin(a) * e.r, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
@@ -1198,17 +1203,19 @@ uniform float uPhase;`)
   }
   function bossBrain(e, dt, dx, dy, d) {
     const T = e.tier, angry = e.hp < e.maxHp * 0.5;
-    // Ground slam whenever it lands from a hop: jump or get out of the red ring.
-    if (!e.grounded) e.airT = (e.airT || 0) + dt;
-    else if (e.airT > 0.35) {
-      e.airT = 0;
-      const R = e.r + 190 + 40 * T;
+    const slam = (R) => {
       state.rings.push({ x: e.x, y: e.y, r: 10, maxR: R, life: 0.45, maxLife: 0.45, color: "#ff4b4b" });
       state.shake = Math.max(state.shake, 10);
       splat(e.x, e.y, 5, e.color, 20);
       if (d < R + player.r && player.z - player.r < 25 && hurtPlayer(e.dmg * 0.8)) {
         player.vx += (-dx / d) * 500; player.vy += (-dy / d) * 500; player.vz += 300;
       }
+    };
+    // Ground slam whenever it lands from a hop: jump or get out of the red ring.
+    if (!e.grounded) e.airT = (e.airT || 0) + dt;
+    else if (e.airT > 0.35) {
+      e.airT = 0;
+      slam(e.r + 190 + 40 * T);
       if (T >= 3) for (let i = 0; i < 6 + 2 * T; i++) bossShot(e, (i / (6 + 2 * T)) * Math.PI * 2, 180 + 20 * T, T);
     } else e.airT = 0;
 
@@ -1261,13 +1268,28 @@ uniform float uPhase;`)
       }
       if (A.t > 0.4) e.attack = null;
     } else if (A.id === "spiral") {
-      const dur = 2 + 0.3 * T, arms = T >= 6 ? 3 : 2;
+      const dur = 2 + 0.3 * T, arms = T >= FINAL_TIER ? 3 : 2;
       e.desX = e.desY = 0;
       while (A.n < A.t * (10 + T)) {
         for (let k = 0; k < arms; k++) bossShot(e, A.n * 0.35 + (k / arms) * Math.PI * 2, 200 + 15 * T, T);
         A.n++;
       }
       if (A.t > dur) e.attack = null;
+    } else if (A.id === "summon") {
+      e.desX = e.desY = 0;
+      if (A.n === 0) {
+        for (let i = 0; i < 4 + (angry ? 2 : 0); i++) {
+          const a = rand(0, Math.PI * 2);
+          spawnEnemy(Math.random() < 0.5 ? "zippy" : "slime", e.x + Math.cos(a) * (e.r + 80), e.y + Math.sin(a) * (e.r + 80));
+        }
+        e.flash = 0.3; A.n = 1;
+      }
+      if (A.t > 0.6) e.attack = null;
+    } else if (A.id === "quake") {
+      e.desX = e.desY = 0;
+      if (A.n === 0 && A.t < 0.1) e.flash = 0.5;
+      if (A.n < 3 && A.t > 0.6 + A.n * 0.6) { slam(e.r + 160 + A.n * 140); A.n++; }
+      if (A.n >= 3 && A.t > 2.2) e.attack = null;
     }
   }
 
@@ -1388,11 +1410,13 @@ uniform float uPhase;`)
     if (state.waveTimer > 30) {
       state.waveTimer = 0; state.wave++;
       if (state.wave % BOSS_EVERY === 0) {
-        const tier = state.wave / BOSS_EVERY;
-        const boss = spawnEnemy("boss", undefined, undefined, 1 + (tier - 1) * 0.5);
-        boss.tier = tier;
+        const tier = state.wave / BOSS_EVERY, extra = Math.max(0, tier - FINAL_TIER);
+        const boss = spawnEnemy(tier >= FINAL_TIER ? "finalBoss" : "boss", undefined, undefined, 1 + (Math.min(tier, FINAL_TIER) - 1) * 0.5);
+        boss.tier = Math.min(tier, FINAL_TIER);
         boss.juice *= BOSS_JUICE_GROWTH ** (tier - 1); // each boss is worth a lot more than the last
-        showBanner(`BOSS WAVE ${state.wave}!`);
+        boss.hp = boss.maxHp *= 1.5 ** extra;
+        boss.dmg *= 1.25 ** extra;
+        showBanner(tier === FINAL_TIER ? "FINAL BOSS!" : tier > FINAL_TIER ? `FINAL BOSS RETURNS! (WAVE ${state.wave})` : `BOSS WAVE ${state.wave}!`);
       }
     }
     state.spawnTimer -= dt;

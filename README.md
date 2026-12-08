@@ -39,6 +39,10 @@ python3 build.py
     - **Charge** (tier 2+): it flashes white, then rams straight at you.
     - **Goo Rain** (tier 3+): globs fall from the sky. Red circles show where they'll land. From tier 3 its slams also spray goo.
     - **Spiral** (tier 4+): a spinning stream of goo.
+    - 💜 **Final Boss** (wave 25): a purple boss with every attack, a triple-armed spiral and two more:
+      - **Summon**: calls in a pack of minions.
+      - **Quake**: three growing slams in a row. Time your jumps!
+    - After wave 25 the Final Boss keeps coming back every 5 waves with no new attacks, just more health (+50% each time) and damage (+25% each time).
   - Tougher blobs drop more juice, and every blob drops more juice in later waves.
 - **Upgrades (mutations):** Thicker Goo, Acidic Spit, Rapid Squirt, Slippery, Split Spit, Piercing Glob, Juice Magnet, Big Gulp, Regrowth, Acid Skin, Splash Goo, Slurp Heal, Spring Goo (higher jumps), Heavy Landing (stronger stomps), Bouncy Goo (ricochets), Seeker Goo (homing), Lucky Glob (crits), Sticky Goo (slows), Blob Buddy (orbiting mini blobs), Toxic Trail, Spiky Membrane (thorns), Bubble Jump (double jump), Reform (extra life) and Quick Recovery (faster ability cooldowns).
 - **Upgrade rarities:** every upgrade has a rarity, and better ones show up less often. The card color tells you which:
