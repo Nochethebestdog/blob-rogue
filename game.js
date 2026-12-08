@@ -230,6 +230,8 @@ import(threeSource).then((THREE) => {
     const biome = biomeOf(cx, cy);
     const x0 = cx * CHUNK, y0 = cy * CHUNK;
     const obs = [], placed = [], raw = {};
+    let parts = [];
+    const addObs = (o) => { o.parts = parts; o.cx = cx; o.cy = cy; o.id = `${cx},${cy},${obs.length}`; parts = []; obs.push(o); };
 
     const put = (layer, color, px, py, pz, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
       dummy.position.set(px, py, pz);
@@ -237,6 +239,7 @@ import(threeSource).then((THREE) => {
       dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       const d = (raw[layer] ||= { m: [], c: [] });
+      parts.push([layer, d.c.length / 3]);
       d.m.push(...dummy.matrix.elements);
       tmpColor.set(color);
       d.c.push(tmpColor.r, tmpColor.g, tmpColor.b);
@@ -255,7 +258,7 @@ import(threeSource).then((THREE) => {
     function addRock(x, y, r) {
       const sy = R(0.55, 0.9);
       put("rock", rockColors[Math.floor(R(0, 3))], x, r * 0.25, y, r, r * sy, r, R(0, 0.4), R(0, 6), R(0, 0.4));
-      obs.push({ kind: "circle", x, y, r: r * 0.92, reach: r, h: r * (0.25 + sy) * 0.92, flowR: r * 0.92 });
+      addObs({ kind: "circle", x, y, r: r * 0.92, reach: r, h: r * (0.25 + sy) * 0.92, flowR: r * 0.92 });
     }
     function addMushroom(x, y, capR) {
       const stemH = capR * 0.9, capY = stemH * 0.92;
@@ -265,7 +268,7 @@ import(threeSource).then((THREE) => {
         const a = R(0, Math.PI * 2), t = R(0.3, 1.1), s = capR * 0.1;
         put("dot", "#ffffff", x + Math.sin(t) * Math.cos(a) * capR * 0.97, capY + Math.cos(t) * capR * 0.58, y + Math.sin(t) * Math.sin(a) * capR * 0.97, s, s, s);
       }
-      obs.push({ kind: "circle", x, y, r: capR * 0.85, reach: capR, h: capY + capR * 0.55, bouncy: true, flowR: capR * 0.3 });
+      addObs({ kind: "circle", x, y, r: capR * 0.85, reach: capR, h: capY + capR * 0.55, bouncy: true, flowR: capR * 0.3 });
     }
     function addCrystal(x, y, r) {
       let top = 0;
@@ -274,12 +277,12 @@ import(threeSource).then((THREE) => {
         top = Math.max(top, h - 4);
         put("crystal", "#7fe7ff", x + R(-r, r) * 0.4, h / 2 - 4, y + R(-r, r) * 0.4, w, h, w, R(-0.35, 0.35), R(0, 6), R(-0.35, 0.35));
       }
-      obs.push({ kind: "circle", x, y, r: r * 0.8, reach: r, h: top * 0.85, flowR: r * 0.8 });
+      addObs({ kind: "circle", x, y, r: r * 0.8, reach: r, h: top * 0.85, flowR: r * 0.8 });
     }
     function addWall(x, y, w, d) {
       const h = R(50, 90);
       put("wall", "#ffffff", x, h / 2, y, w, h, d);
-      obs.push({ kind: "box", x, y, hw: w / 2, hh: d / 2, reach: Math.max(w, d) / 2, h });
+      addObs({ kind: "box", x, y, hw: w / 2, hh: d / 2, reach: Math.max(w, d) / 2, h });
     }
 
     for (let i = count(biome.boulders); i--;) { const r = R(120, 200); tryPlace(r, (x, y) => addRock(x, y, r)); }
@@ -291,6 +294,7 @@ import(threeSource).then((THREE) => {
     for (let i = count(biome.crystals); i--;) { const r = R(28, 50); tryPlace(r, (x, y) => addCrystal(x, y, r)); }
     for (let i = count(biome.rocks); i--;) { const r = R(25, 90); tryPlace(r, (x, y) => addRock(x, y, r)); }
 
+    parts = [];
     for (let i = 0; i < biome.tufts; i++) {
       const s = R(0.7, 1.5);
       put("tuft", tmpColor.setHSL(R(...biome.grass), 0.55, R(0.25, 0.4)).getHexString().padStart(7, "#"), x0 + R(0, CHUNK), 0, y0 + R(0, CHUNK), s, s, s, 0, R(0, 6), 0);
@@ -303,7 +307,23 @@ import(threeSource).then((THREE) => {
 
     const inst = {};
     for (const k in raw) inst[k] = { m: new Float32Array(raw[k].m), c: new Float32Array(raw[k].c), n: raw[k].c.length / 3 };
-    return { cx, cy, obstacles: obs, inst, biome: biome.name };
+    const chunk = { cx, cy, obstacles: obs, inst, biome: biome.name };
+    for (const o of [...obs]) if (dissolved.has(o.id)) removeObstacle(chunk, o);
+    return chunk;
+  }
+
+  // Obstacles melted by Acid Skin stay gone, even when their chunk is unloaded and rebuilt.
+  const dissolved = new Set();
+  function removeObstacle(chunk, o) {
+    for (const [layer, i] of o.parts) chunk.inst[layer].m.fill(0, i * 16, i * 16 + 16);
+    chunk.obstacles.splice(chunk.obstacles.indexOf(o), 1);
+  }
+  function dissolveObstacle(o) {
+    const chunk = chunks.get(chunkKey(o.cx, o.cy));
+    if (!chunk || !chunk.obstacles.includes(o)) return;
+    dissolved.add(o.id);
+    removeObstacle(chunk, o);
+    rebuildLayers();
   }
 
   // Load chunks near (x, y) and unload far ones. `budget` limits how many new chunks are built per call.
@@ -328,6 +348,7 @@ import(threeSource).then((THREE) => {
   function resetWorld(seed) {
     worldSeed = seed;
     chunks.clear();
+    dissolved.clear();
     updateChunks(CX, CY, 3000, Infinity);
   }
 
@@ -777,6 +798,7 @@ uniform float uPhase;`)
   }
   const ringPool = makePool(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }), 64, false, ringGeo);
 
+  const auraReach = (r) => r * 1.5 + 16;
   const auraRing = new THREE.Mesh(
     new THREE.RingGeometry(0.8, 1, 48),
     new THREE.MeshBasicMaterial({ color: "#7dff9a", transparent: true, opacity: 0.35, side: THREE.DoubleSide })
@@ -840,9 +862,9 @@ uniform float uPhase;`)
     { id: "stomp", tier: "common", name: "Heavy Landing", desc: "+60% stomp damage", max: 5, apply: (p) => (p.stompMult += 0.6) },
     { id: "bounce", tier: "common", name: "Bouncy Goo", desc: "Goo ricochets off walls and rocks (+1 bounce)", max: 3, apply: (p) => (p.bounces += 1) },
     { id: "homing", tier: "rare", name: "Seeker Goo", desc: "Goo curves toward nearby blobs", max: 3, apply: (p) => (p.homing += 1) },
-    { id: "luck", tier: "uncommon", name: "Luck", desc: "+10% luck: rarer mutations show up more often, +10% chance for goo to deal double damage", max: 5, apply: (p) => { p.luck += 0.1; p.crit += 0.1; } },
+    { id: "luck", tier: "uncommon", name: "Luck", desc: "+10% luck: rarer mutations show up more often", max: 5, apply: (p) => (p.luck += 0.1) },
     { id: "sticky", tier: "common", name: "Sticky Goo", desc: "Goo slows blobs it hits (+15% slow)", max: 3, apply: (p) => (p.sticky += 0.15) },
-    { id: "buddy", tier: "uncommon", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
+    { id: "buddy", tier: "common", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
     { id: "trail", tier: "rare", name: "Toxic Trail", desc: "Leave a trail of toxic goo that hurts blobs (+8 DPS)", max: 4, apply: (p) => (p.trail += 8) },
     { id: "armor", tier: "uncommon", name: "Rubbery Skin", desc: "Take 15% less damage", max: 4, apply: (p) => (p.dmgTaken *= 0.85) },
     { id: "thorns", tier: "rare", name: "Spiky Membrane", desc: "Blobs that hurt you take 20 damage back", max: 4, apply: (p) => (p.thorns += 20) },
@@ -864,7 +886,7 @@ uniform float uPhase;`)
     { id: "pound", tier: "rare", ability: true, name: "Ground Slam", max: 4, apply: () => {},
       desc: (l) => (l ? "Slam: -1s cooldown, bigger and stronger shockwave" : "NEW ABILITY [Q]: leap and slam down, sending out a shockwave") },
     { id: "nova", tier: "epic", ability: true, name: "Goo Nova", max: 4, apply: () => {},
-      desc: (l) => (l ? "Nova: +4 globs, stronger, faster recharge" : "NEW ABILITY [E]: burst goo in every direction") },
+      desc: (l) => (l ? "Nova: +5 globs, stronger, faster recharge" : "NEW ABILITY [E]: burst goo in every direction") },
     { id: "puddle", tier: "uncommon", ability: true, name: "Sticky Puddle", max: 4, apply: () => {},
       desc: (l) => (l ? "Puddle: bigger, lasts longer, more damage" : "NEW ABILITY [R]: drop a puddle that slows and melts blobs") },
   ];
@@ -881,7 +903,7 @@ uniform float uPhase;`)
   const ABILITIES = [
     { id: "dash", label: "Shift", name: "Dash", cd: (l) => 3.5 - 0.5 * (l - 1) },
     { id: "pound", label: "Q", name: "Slam", cd: (l) => 7 - (l - 1) },
-    { id: "nova", label: "E", name: "Nova", cd: (l) => 6 - 0.8 * (l - 1) },
+    { id: "nova", label: "E", name: "Nova", cd: (l) => 5 - 0.75 * (l - 1) },
     { id: "puddle", label: "R", name: "Puddle", cd: (l) => 10 - 1.5 * (l - 1) },
   ];
   const ABILITY_KEYS = { shift: "dash", q: "pound", e: "nova", r: "puddle" };
@@ -1042,9 +1064,9 @@ uniform float uPhase;`)
       player.pound = { phase: player.grounded ? "rise" : "fall", t: 0.22, l };
       if (player.grounded) player.vz = 650;
     } else if (id === "nova") {
-      const n = 8 + 4 * l;
+      const n = 12 + 5 * l;
       const off = rand(0, Math.PI * 2);
-      for (let i = 0; i < n; i++) fireBullet(off + (i / n) * Math.PI * 2, 0.6 + 0.2 * l);
+      for (let i = 0; i < n; i++) fireBullet(off + (i / n) * Math.PI * 2, 0.9 + 0.3 * l);
       splat(player.x, player.y, player.z, "#b5ffc5", 12);
     } else if (id === "puddle") {
       const life = 4 + l;
@@ -1451,7 +1473,7 @@ uniform float uPhase;`)
     if (player.grounded) player.jumpsLeft = player.airJumps;
     if (jumpBuffer > 0 && (player.grounded || player.jumpsLeft > 0)) {
       if (!player.grounded) { player.jumpsLeft--; splat(player.x, player.y, player.z - player.r, "#b5ffc5", 8); }
-      player.vz = player.jump; jumpBuffer = 0;
+      player.vz = player.jump * Math.sqrt(player.r / player.baseR); jumpBuffer = 0;
     }
     player.invuln -= dt;
     player.hp = Math.min(player.maxHp, player.hp + player.regen * dt);
@@ -1514,7 +1536,7 @@ uniform float uPhase;`)
         if (player.thorns > 0) damageEnemy(e, player.thorns * player.dmgMult);
       }
       e.stompHit = 0; e.touchPlayer = null;
-      if (player.aura > 0 && !e.dead && dist3(e, player) < e.r + player.r + 25) damageEnemy(e, player.aura * dt);
+      if (player.aura > 0 && !e.dead && dist3(e, player) < e.r + auraReach(player.r)) damageEnemy(e, player.aura * dt);
     }
 
     // Dash: hurt every blob you plow through (once each).
@@ -1537,6 +1559,16 @@ uniform float uPhase;`)
       splat(player.x, player.y, 5, "#7dff9a", 24);
       state.shake = Math.max(state.shake, 16);
       player.pound = null;
+    }
+
+    // With Acid Skin, anything you're big enough to ooze through melts away.
+    if (player.aura > 0) {
+      for (const o of [...obstaclesNear(player.x, player.y, player.r)]) {
+        if (!flowsThrough(player, o) || player.z - player.r > o.h || obstacleSurface(o, player.x, player.y).d > player.r * 0.5) continue;
+        o.melt = (o.melt || 0) + dt * (1 + player.aura / 20);
+        if (Math.random() < dt * 20) splat(o.x + rand(-o.reach, o.reach) * 0.5, o.y + rand(-o.reach, o.reach) * 0.5, rand(0, o.h), "#b6ff3d", 2);
+        if (o.melt >= 0.8) { splat(o.x, o.y, o.h * 0.5, "#b6ff3d", 20); dissolveObstacle(o); }
+      }
     }
 
     // Blob buddies circle you along the ground (riding over rocks) and bonk blobs they touch.
@@ -1705,7 +1737,7 @@ uniform float uPhase;`)
 
       auraRing.visible = player.aura > 0;
       auraRing.position.x = player.x; auraRing.position.z = player.y;
-      auraRing.scale.setScalar(player.r + 25);
+      auraRing.scale.setScalar(auraReach(player.r));
 
       for (const e of state.enemies) {
         poseBlob(e, e.mesh, e.face, dt);
