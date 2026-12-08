@@ -583,7 +583,9 @@ import(threeSource).then((THREE) => {
   // instead of bumping into them. `flowR` is the thin part the goo wraps around; walls and
   // boulders have none, or are too wide, so they stay solid.
   const FLOW_MIN_R = 40, FLOW_RATIO = 0.55;
-  const flowsThrough = (b, o) => b.flow && o.flowR > 0 && b.r >= FLOW_MIN_R && o.flowR < b.r * FLOW_RATIO;
+  // Mushroom caps stay solid from above, so even huge blobs can still bounce on them.
+  const onCapTop = (b, o) => o.bouncy && b.z - b.r > o.h - b.r * 0.3;
+  const flowsThrough = (b, o) => b.flow && o.flowR > 0 && b.r >= FLOW_MIN_R && o.flowR < b.r * FLOW_RATIO && !onCapTop(b, o);
   // Is something at height z (with radius pad) blocked by an obstacle?
   const insideObstacle = (x, y, pad, z = 0) =>
     obstaclesNear(x, y, pad).some((o) => o.h > z - pad && obstacleSurface(o, x, y).d < pad);
