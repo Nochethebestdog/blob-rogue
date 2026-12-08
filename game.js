@@ -438,7 +438,7 @@ import(threeSource).then((THREE) => {
     return tex;
   })();
   function makeSquishMaterial(color) {
-    const mat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15, envMap: blobEnv, envMapIntensity: 0.6 });
+    const mat = new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity: 0.8, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15, envMap: blobEnv, envMapIntensity: 0.6 });
     const u = {
       uPlanes: { value: Array.from({ length: MAX_PLANES }, () => new THREE.Vector4()) },
       uPlaneCount: { value: 0 },
@@ -1529,7 +1529,6 @@ uniform float uPhase;`)
     for (const e of state.enemies) {
       if (e.stompHit) {
         damageEnemy(e, 25 * player.dmgMult * player.stompMult * (player.r / player.baseR) * Math.min(2, e.stompHit / 400));
-        player.vz = Math.max(player.vz, 480);
         splat(e.x, e.y, e.z + e.r * 0.5, e.color, 10);
         state.shake = Math.max(state.shake, 6);
       } else if (e.touchPlayer && !e.dead && hurtPlayer(e.dmg)) {
