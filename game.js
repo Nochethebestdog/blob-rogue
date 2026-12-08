@@ -891,6 +891,7 @@ uniform float uPhase;`)
     boss:     { color: "#d7263d", r: 75, hp: 200, speed: 70, dmg: 30, juice: 100, minWave: Infinity, boss: true, hop: { every: [2.2, 3.2], power: 700 }, sag: 0.55 },
   };
   const BOSS_EVERY = 5;
+  const BOSS_JUICE_GROWTH = 1.75;
 
   resetWorld((Math.random() * 2 ** 31) | 0);
 
@@ -1388,7 +1389,9 @@ uniform float uPhase;`)
       state.waveTimer = 0; state.wave++;
       if (state.wave % BOSS_EVERY === 0) {
         const tier = state.wave / BOSS_EVERY;
-        spawnEnemy("boss", undefined, undefined, 1 + (tier - 1) * 0.5).tier = tier;
+        const boss = spawnEnemy("boss", undefined, undefined, 1 + (tier - 1) * 0.5);
+        boss.tier = tier;
+        boss.juice *= BOSS_JUICE_GROWTH ** (tier - 1); // each boss is worth a lot more than the last
         showBanner(`BOSS WAVE ${state.wave}!`);
       }
     }
