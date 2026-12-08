@@ -1607,11 +1607,14 @@ uniform float uPhase;`)
 
     // Resolve stomps and bumps with the player.
     for (const e of state.enemies) {
-      if (e.stompHit) {
+      // One stomp per landing: you have to get off a blob before you can stomp it again.
+      if (e.stompLock && dist3(e, player) > e.r + player.r + 10) e.stompLock = false;
+      if (e.stompHit && !e.stompLock) {
+        e.stompLock = true;
         damageEnemy(e, 25 * player.dmgMult * player.stompMult * (player.r / player.baseR) * Math.min(2, e.stompHit / 400));
         splat(e.x, e.y, e.z + e.r * 0.5, e.color, 10);
         state.shake = Math.max(state.shake, 6);
-      } else if (e.touchPlayer && !e.dead && hurtPlayer(e.dmg)) {
+      } else if (!e.stompHit && e.touchPlayer && !e.dead && hurtPlayer(e.dmg)) {
         if (player.thorns > 0) damageEnemy(e, player.thorns * player.dmgMult);
       }
       e.stompHit = 0; e.touchPlayer = null;
