@@ -713,6 +713,31 @@ uniform float uPhase;`)
   puddlePool.renderOrder = 1;
   const ringGeo = new THREE.RingGeometry(0.82, 1, 48);
   ringGeo.rotateX(-Math.PI / 2);
+  const meteorPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#2a8a4a", roughness: 0.15 }), 20, true);
+  const holePool = makePool(new THREE.MeshBasicMaterial({ color: "#1a0630" }), 10);
+  // Lightning: each jagged segment is a thin glowing box stretched between two points.
+  const boltGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
+  const boltPool = makePool(new THREE.MeshBasicMaterial({ color: "#ffffff" }), 400, false, boltGeo);
+  const boltA = new THREE.Vector3(), boltB = new THREE.Vector3();
+  function drawBolts(bolts) {
+    let n = 0;
+    for (const bolt of bolts) {
+      const w = 7 * (bolt.life / 0.3) + 2;
+      for (let i = 0; i + 1 < bolt.pts.length && n < 400; i++, n++) {
+        boltA.fromArray(bolt.pts[i]); boltB.fromArray(bolt.pts[i + 1]);
+        dummy.position.copy(boltA);
+        dummy.lookAt(boltB);
+        dummy.scale.set(w, w, boltA.distanceTo(boltB));
+        dummy.updateMatrix();
+        boltPool.setMatrixAt(n, dummy.matrix);
+        boltPool.setColorAt(n, tmpColor.set(i % 2 ? "#fff36b" : "#ffffff"));
+      }
+    }
+    dummy.rotation.set(0, 0, 0);
+    boltPool.count = n;
+    boltPool.instanceMatrix.needsUpdate = true;
+    if (boltPool.instanceColor) boltPool.instanceColor.needsUpdate = true;
+  }
   const ringPool = makePool(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }), 20, false, ringGeo);
 
   const auraRing = new THREE.Mesh(
@@ -778,6 +803,15 @@ uniform float uPhase;`)
     { id: "airjump", name: "Bubble Jump", desc: "+1 extra jump in mid-air", max: 2, apply: (p) => (p.airJumps += 1) },
     { id: "reform", name: "Reform", desc: "When popped, reform once with 50% HP (+1 extra life)", max: 2, apply: (p) => (p.lives += 1) },
     { id: "cooldown", name: "Quick Recovery", desc: "Abilities recharge 15% faster", max: 3, req: (p) => ABILITIES.some((a) => p.upgrades[a.id]), apply: (p) => (p.cdMult *= 0.85) },
+    // Rare upgrades: much less likely to show up, but very strong.
+    { id: "lightning", rare: true, name: "Chain Lightning", max: 4, apply: () => {},
+      desc: (l) => (l ? "Lightning strikes more often, chains to +1 blob, +15 damage" : "Every few seconds, lightning zaps the nearest blob and chains to 2 more") },
+    { id: "meteor", rare: true, name: "Goo Meteors", max: 3, apply: () => {},
+      desc: (l) => (l ? "Meteors fall more often, bigger and stronger blasts" : "Giant globs of goo rain down on nearby blobs and explode") },
+    { id: "frost", rare: true, name: "Frost Pulse", max: 3, apply: () => {},
+      desc: (l) => (l ? "Frost pulse reaches further, freezes longer, hits harder" : "Every 5 seconds, an icy pulse freezes and damages blobs around you") },
+    { id: "blackhole", rare: true, name: "Black Hole", max: 3, apply: () => {},
+      desc: (l) => (l ? "Black holes pull harder, last longer, crush more" : "Every 7 seconds, a black hole opens at your cursor and sucks blobs in") },
     // Active abilities: the first pick unlocks the ability, later picks power it up.
     { id: "dash", ability: true, name: "Slime Dash", max: 4, apply: () => {},
       desc: (l) => (l ? "Dash: -0.5s cooldown, +50% damage" : "NEW ABILITY [Shift]: dash through blobs, damaging them. Can't be hurt while dashing") },
@@ -819,7 +853,7 @@ uniform float uPhase;`)
       fireDelay: 0.45, fireTimer: 0, dmg: 10, dmgMult: 1, shots: 1, pierce: 0,
       magnet: 90, juiceMult: 1, regen: 0, aura: 0, splash: 0, vamp: 0, jump: 560, stompMult: 1,
       bounces: 0, homing: 0, crit: 0, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
-      cdMult: 1, cd: { dash: 0, pound: 0, nova: 0, puddle: 0 }, dash: null, pound: null, trailTimer: 0, orbs: [],
+      cdMult: 1, cd: { dash: 0, pound: 0, nova: 0, puddle: 0 }, dash: null, pound: null, trailTimer: 0, orbs: [], rareT: { lightning: 1, meteor: 1, frost: 1, blackhole: 1 },
       juice: 0, totalJuice: 0, level: 1, xpNeeded: 10, invuln: 0, upgrades: {},
     });
   }
@@ -832,7 +866,7 @@ uniform float uPhase;`)
     cam.x = player.x; cam.y = player.y;
     state = {
       mode: "play", time: 0, wave: 1, waveTimer: 0, spawnTimer: 0, kills: 0,
-      enemies: [], bullets: [], enemyBullets: [], drops: [], particles: [], puddles: [], rings: [], pendingLevels: 0, shake: 0,
+      enemies: [], bullets: [], enemyBullets: [], drops: [], particles: [], puddles: [], rings: [], bolts: [], meteors: [], holes: [], pendingLevels: 0, shake: 0,
     };
   }
 
@@ -956,6 +990,101 @@ uniform float uPhase;`)
     player.cd[id] = ABILITIES.find((a) => a.id === id).cd(l) * player.cdMult;
   }
 
+  // ---------- Rare upgrade effects ----------
+  function nearestEnemies(x, y, range, skip) {
+    return state.enemies.filter((e) => !e.dead && !skip.has(e) && Math.hypot(e.x - x, e.y - y) < range)
+      .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+  }
+
+  // Jagged bolt between two points, stored as line segments.
+  function addBolt(a, b) {
+    const pts = [], n = 7;
+    const len = Math.hypot(b.x - a.x, b.y - a.y, b.h - a.h);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, j = i === 0 || i === n ? 0 : len * 0.08;
+      pts.push([a.x + (b.x - a.x) * t + rand(-j, j), a.h + (b.h - a.h) * t + rand(-j, j), a.y + (b.y - a.y) * t + rand(-j, j)]);
+    }
+    state.bolts.push({ pts, life: 0.3 });
+  }
+
+  function updateRares(dt) {
+    const U = player.upgrades, T = player.rareT, dm = player.dmgMult;
+    for (const k in T) if (U[k]) T[k] -= dt;
+
+    if (U.lightning && T.lightning <= 0) {
+      const l = U.lightning, hit = new Set();
+      let from = { x: player.x, y: player.y, h: player.z + player.r };
+      let target = nearestEnemies(player.x, player.y, 600, hit)[0];
+      if (target) {
+        // Strike from the sky onto the first blob, then hop between blobs.
+        addBolt({ x: target.x + rand(-40, 40), y: target.y + rand(-40, 40), h: 900 }, { x: target.x, y: target.y, h: target.z });
+        for (let i = 0; i < 3 + l && target; i++) {
+          if (i > 0) addBolt(from, { x: target.x, y: target.y, h: target.z });
+          hit.add(target);
+          damageEnemy(target, (25 + 15 * (l - 1)) * dm);
+          splat(target.x, target.y, target.z, "#fff36b", 6);
+          from = { x: target.x, y: target.y, h: target.z };
+          target = nearestEnemies(target.x, target.y, 300, hit)[0];
+        }
+        state.shake = Math.max(state.shake, 4);
+        T.lightning = Math.max(0.6, 2.2 - 0.4 * (l - 1));
+      }
+    }
+
+    if (U.meteor && T.meteor <= 0) {
+      const l = U.meteor, near = nearestEnemies(player.x, player.y, 700, new Set());
+      if (near.length) {
+        const e = near[Math.floor(Math.random() * Math.min(near.length, 6))];
+        state.meteors.push({ x: e.x + rand(-30, 30), y: e.y + rand(-30, 30), h: 1100, vh: -900, r: 22 + 6 * l, l });
+        T.meteor = Math.max(1.4, 4 - 0.8 * (l - 1));
+      }
+    }
+    for (const m of state.meteors) {
+      m.vh -= 1400 * dt; m.h += m.vh * dt;
+      if (m.h <= m.r * 0.5) {
+        m.done = true;
+        shockwave(m.x, m.y, 110 + 30 * m.l, 45 * m.l * dm, 260, "#7dff9a");
+        splat(m.x, m.y, 10, "#7dff9a", 18);
+        state.puddles.push({ x: m.x, y: m.y, r: 60 + 15 * m.l, life: 2.5, maxLife: 2.5, dps: 10 * m.l * dm, slow: 0.3, color: "#3dff8b" });
+        state.shake = Math.max(state.shake, 8);
+      }
+    }
+    state.meteors = state.meteors.filter((m) => !m.done);
+
+    if (U.frost && T.frost <= 0) {
+      const l = U.frost, R = 220 + 50 * l;
+      state.rings.push({ x: player.x, y: player.y, r: 10, maxR: R, life: 0.4, maxLife: 0.4, color: "#9be7ff" });
+      for (const e of state.enemies) {
+        if (e.dead || Math.hypot(e.x - player.x, e.y - player.y) > R + e.r) continue;
+        damageEnemy(e, 15 * l * dm);
+        slowEnemy(e, 0.85, 1.5 + 0.75 * l);
+        splat(e.x, e.y, e.z, "#d8f6ff", 4);
+      }
+      T.frost = 5;
+    }
+
+    if (U.blackhole && T.blackhole <= 0) {
+      const l = U.blackhole, life = 2.5 + 0.75 * l;
+      state.holes.push({ x: aim.x, y: aim.y, r: 180 + 40 * l, life, maxLife: life, pull: 500 + 150 * l, dps: 20 * l * dm });
+      state.puddles.push({ x: aim.x, y: aim.y, r: 180 + 40 * l, life, maxLife: life, dps: 0, slow: 0, color: "#6a2bb8" });
+      T.blackhole = 7;
+    }
+    for (const h of state.holes) {
+      h.life -= dt;
+      for (const e of state.enemies) {
+        if (e.dead) continue;
+        const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy) || 1;
+        if (d > h.r + e.r) continue;
+        const k = h.pull * (1 - d / (h.r + e.r)) * Math.min(1.5, 20 / e.r) * dt;
+        e.vx += (dx / d) * k * 6; e.vy += (dy / d) * k * 6;
+        damageEnemy(e, h.dps * dt);
+      }
+    }
+    state.holes = state.holes.filter((h) => h.life > 0);
+    for (const b of state.bolts) b.life -= dt;
+    state.bolts = state.bolts.filter((b) => b.life > 0);
+  }
+
   function damageEnemy(e, amount) {
     e.hp -= amount;
     e.flash = 0.1;
@@ -1039,7 +1168,10 @@ uniform float uPhase;`)
     const pool = UPGRADES.filter((u) => (player.upgrades[u.id] || 0) < u.max && (!u.req || u.req(player)));
     currentChoices = [];
     while (currentChoices.length < 3 && pool.length) {
-      currentChoices.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+      const w = pool.map((u) => (u.rare ? 0.25 : 1));
+      let r = Math.random() * w.reduce((a, b) => a + b, 0), i = 0;
+      while ((r -= w[i]) > 0 && i < pool.length - 1) i++;
+      currentChoices.push(pool.splice(i, 1)[0]);
     }
     if (!currentChoices.length) { state.pendingLevels = 0; return; }
     state.mode = "levelup";
@@ -1049,8 +1181,8 @@ uniform float uPhase;`)
       const el = document.createElement("div");
       const lvl = player.upgrades[u.id] || 0;
       const desc = typeof u.desc === "function" ? u.desc(lvl) : u.desc;
-      el.className = "choice" + (u.ability ? " ability-choice" : "");
-      el.innerHTML = `<div class="key">[${i + 1}]${u.ability ? " ABILITY" : ""}</div><div class="name">${u.name}</div><div class="desc">${desc}</div><div class="lvl">Lv ${lvl} → ${lvl + 1}</div>`;
+      el.className = "choice" + (u.ability ? " ability-choice" : "") + (u.rare ? " rare-choice" : "");
+      el.innerHTML = `<div class="key">[${i + 1}]${u.ability ? " ABILITY" : ""}${u.rare ? " ★ RARE" : ""}</div><div class="name">${u.name}</div><div class="desc">${desc}</div><div class="lvl">Lv ${lvl} → ${lvl + 1}</div>`;
       el.onclick = () => pickUpgrade(i);
       box.appendChild(el);
     });
@@ -1099,11 +1231,11 @@ uniform float uPhase;`)
     state.waveTimer += dt;
     if (state.waveTimer > 30) { state.waveTimer = 0; state.wave++; }
     state.spawnTimer -= dt;
-    const maxEnemies = 15 + state.wave * 6;
+    const maxEnemies = 10 + state.wave * 4;
     if (state.spawnTimer <= 0 && state.enemies.length < maxEnemies) {
-      const batch = 1 + Math.floor(state.wave / 2);
+      const batch = 1 + Math.floor(state.wave / 3);
       for (let i = 0; i < batch; i++) spawnEnemy(pickEnemyType());
-      state.spawnTimer = Math.max(0.35, 1.6 - state.wave * 0.1);
+      state.spawnTimer = Math.max(0.7, 2.6 - state.wave * 0.12);
     }
 
     // Player input is relative to the camera. Bigger = slightly slower.
@@ -1229,6 +1361,8 @@ uniform float uPhase;`)
         break;
       }
     }
+
+    updateRares(dt);
 
     // Toxic trail drops little puddles as you move.
     player.trailTimer -= dt;
@@ -1387,6 +1521,12 @@ uniform float uPhase;`)
         o.position.set(p.x, 1 + (p.slow ? 0.5 : 0), p.y); o.scale.set(s, 1, s); c.set(p.color);
       });
       fillPool(ringPool, state.rings, (r, o, c) => { o.position.set(r.x, 4, r.y); o.scale.set(r.r, 1, r.r); c.set(r.color); });
+      fillPool(meteorPool, state.meteors, (m, o, c) => { o.position.set(m.x, m.h, m.y); o.scale.set(m.r, m.r * 1.3, m.r); c.set("#7dff9a"); });
+      fillPool(holePool, state.holes, (h, o, c) => {
+        const s = 45 * Math.min(1, (h.maxLife - h.life) * 4, h.life * 3) * (1 + 0.08 * Math.sin(state.time * 20));
+        o.position.set(h.x, 40, h.y); o.scale.setScalar(s); c.set("#1a0630");
+      });
+      drawBolts(state.bolts);
 
       updateHud();
     } else {
