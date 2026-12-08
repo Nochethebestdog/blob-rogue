@@ -79,3 +79,34 @@ body[data-mode="paused"] .up-icon:hover { transform: scale(1.15); background: #3
 body[data-mode="paused"] #pause-btn { border-color: #7dff9a; color: #7dff9a; }
 body:not([data-mode="play"]):not([data-mode="paused"]):not([data-mode="levelup"]) #pause-btn,
 body:not([data-mode="play"]):not([data-mode="paused"]):not([data-mode="levelup"]) #upgrade-icons { display: none; }
+
+/* Epic & Legendary: animated glow, shimmer sweep and sparkles */
+.choice.tier-epic, .choice.tier-legendary { position: relative; overflow: hidden; }
+.choice.tier-epic { background: radial-gradient(circle at 50% 0%, #4a2a6e, #1f1430 70%); animation: glow-epic 1.6s ease-in-out infinite alternate; }
+.choice.tier-legendary { border-width: 4px; background: radial-gradient(circle at 50% 0%, #6b4310, #2a1a08 70%); animation: glow-legendary 1.2s ease-in-out infinite alternate; }
+.choice.tier-epic::before, .choice.tier-legendary::before {
+  content: ""; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; pointer-events: none;
+  background: linear-gradient(100deg, transparent, #ffffff40, transparent); transform: skewX(-20deg);
+  animation: shimmer 2.4s ease-in-out infinite;
+}
+.choice.tier-legendary::before { background: linear-gradient(100deg, transparent, #fff3c070, transparent); animation-duration: 1.8s; }
+.choice.tier-epic::after, .choice.tier-legendary::after {
+  content: "✦ ✧ ✦"; position: absolute; bottom: 6px; right: 10px; font-size: 12px; letter-spacing: 2px; pointer-events: none;
+  color: #e9c9ff; animation: twinkle 1s ease-in-out infinite alternate;
+}
+.choice.tier-legendary::after { content: "★ ✦ ★"; color: #ffe08a; font-size: 14px; }
+.choice.tier-epic .icon { filter: drop-shadow(0 0 8px #c77dff); }
+.choice.tier-legendary .icon { font-size: 48px; filter: drop-shadow(0 0 12px #ffa53d); animation: bob 1.2s ease-in-out infinite alternate; }
+.choice.tier-epic .name { text-shadow: 0 0 10px #c77dffaa; }
+.choice.tier-legendary .name {
+  font-size: 22px; background: linear-gradient(90deg, #ffd36b, #fff6d0, #ffa53d, #ffd36b); background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent !important; animation: gold 2.5s linear infinite;
+}
+.up-icon.tier-epic { animation: glow-epic 1.6s ease-in-out infinite alternate; }
+.up-icon.tier-legendary { animation: glow-legendary 1.2s ease-in-out infinite alternate; }
+@keyframes glow-epic { from { box-shadow: 0 0 10px #c77dff66; } to { box-shadow: 0 0 26px #c77dffcc, inset 0 0 12px #c77dff44; } }
+@keyframes glow-legendary { from { box-shadow: 0 0 16px #ffa53d88; border-color: #ffa53d; } to { box-shadow: 0 0 40px #ffcf6bee, inset 0 0 18px #ffa53d66; border-color: #ffe08a; } }
+@keyframes shimmer { 0% { left: -60%; } 60%, 100% { left: 130%; } }
+@keyframes twinkle { from { opacity: 0.35; transform: scale(0.9); } to { opacity: 1; transform: scale(1.1); } }
+@keyframes bob { from { transform: translateY(0); } to { transform: translateY(-4px); } }
+@keyframes gold { to { background-position: 300% 0; } }

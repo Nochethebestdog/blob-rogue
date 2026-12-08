@@ -840,7 +840,7 @@ uniform float uPhase;`)
     { id: "stomp", tier: "common", name: "Heavy Landing", desc: "+60% stomp damage", max: 5, apply: (p) => (p.stompMult += 0.6) },
     { id: "bounce", tier: "common", name: "Bouncy Goo", desc: "Goo ricochets off walls and rocks (+1 bounce)", max: 3, apply: (p) => (p.bounces += 1) },
     { id: "homing", tier: "rare", name: "Seeker Goo", desc: "Goo curves toward nearby blobs", max: 3, apply: (p) => (p.homing += 1) },
-    { id: "crit", tier: "uncommon", name: "Lucky Glob", desc: "+10% chance for goo to deal double damage", max: 5, apply: (p) => (p.crit += 0.1) },
+    { id: "luck", tier: "uncommon", name: "Luck", desc: "+10% luck: rarer mutations show up more often, +10% chance for goo to deal double damage", max: 5, apply: (p) => { p.luck += 0.1; p.crit += 0.1; } },
     { id: "sticky", tier: "common", name: "Sticky Goo", desc: "Goo slows blobs it hits (+15% slow)", max: 3, apply: (p) => (p.sticky += 0.15) },
     { id: "buddy", tier: "uncommon", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
     { id: "trail", tier: "rare", name: "Toxic Trail", desc: "Leave a trail of toxic goo that hurts blobs (+8 DPS)", max: 4, apply: (p) => (p.trail += 8) },
@@ -872,7 +872,7 @@ uniform float uPhase;`)
   const ICONS = {
     hp: "💚", dmg: "🧪", rate: "🔫", speed: "👟", multi: "🔱", pierce: "📌", magnet: "🧲", gulp: "🥤",
     acid: "☣️", splash: "💥", regen: "🌱", vamp: "🩸", spring: "🦘", stomp: "🐘", bounce: "🏀", homing: "🎯",
-    crit: "🍀", sticky: "🍯", buddy: "👾", trail: "☠️", armor: "🛡️", thorns: "🌵", airjump: "🫧", reform: "♻️",
+    luck: "🍀", sticky: "🍯", buddy: "👾", trail: "☠️", armor: "🛡️", thorns: "🌵", airjump: "🫧", reform: "♻️",
     cooldown: "⏱️", lightning: "⚡", meteor: "☄️", frost: "❄️", blackhole: "🕳️", dash: "💨", pound: "🔨",
     nova: "✴️", puddle: "💧",
   };
@@ -914,7 +914,7 @@ uniform float uPhase;`)
       baseR: 18, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
       fireDelay: 0.45, fireTimer: 0, dmg: 10, dmgMult: 1, shots: 1, pierce: 0,
       magnet: 90, juiceMult: 1, dmgTaken: 1, regen: 0, aura: 0, splash: 0, vamp: 0.5, jump: 560, stompMult: 1,
-      bounces: 0, homing: 0, crit: 0, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
+      bounces: 0, homing: 0, crit: 0, luck: 1, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
       cdMult: 1, cd: { dash: 0, pound: 0, nova: 0, puddle: 0 }, dash: null, pound: null, trailTimer: 0, orbs: [], rareT: { lightning: 1, meteor: 1, frost: 1, blackhole: 1 },
       juice: 0, totalJuice: 0, size: 18, level: 1, xpNeeded: 10, invuln: 0, upgrades: {}, flow: true,
     });
@@ -1352,7 +1352,8 @@ uniform float uPhase;`)
     const pool = UPGRADES.filter((u) => (player.upgrades[u.id] || 0) < u.max && (!u.req || u.req(player)));
     currentChoices = [];
     while (currentChoices.length < 3 && pool.length) {
-      const w = pool.map((u) => TIERS[u.tier].weight);
+      // Luck multiplies the odds of each tier above Common (more so for rarer tiers).
+      const w = pool.map((u) => TIERS[u.tier].weight * player.luck ** Object.keys(TIERS).indexOf(u.tier));
       let r = Math.random() * w.reduce((a, b) => a + b, 0), i = 0;
       while ((r -= w[i]) > 0 && i < pool.length - 1) i++;
       currentChoices.push(pool.splice(i, 1)[0]);
@@ -1510,7 +1511,6 @@ uniform float uPhase;`)
         splat(e.x, e.y, e.z + e.r * 0.5, e.color, 10);
         state.shake = Math.max(state.shake, 6);
       } else if (e.touchPlayer && !e.dead && hurtPlayer(e.dmg)) {
-        player.vx += e.touchPlayer.nx * 380; player.vy += e.touchPlayer.ny * 380; player.vz += 180;
         if (player.thorns > 0) damageEnemy(e, player.thorns * player.dmgMult);
       }
       e.stompHit = 0; e.touchPlayer = null;
@@ -1702,7 +1702,6 @@ uniform float uPhase;`)
 
       const aimAngle = Math.atan2(aim.y - player.y, aim.x - player.x);
       poseBlob(player, playerMesh, aimAngle, dt);
-      playerMesh.group.visible = !(player.invuln > 0 && Math.floor(state.time * 20) % 2);
 
       auraRing.visible = player.aura > 0;
       auraRing.position.x = player.x; auraRing.position.z = player.y;
