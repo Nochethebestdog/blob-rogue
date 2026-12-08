@@ -35,7 +35,7 @@ python3 build.py
   - 🟠 **Brute**: big, slow, tanky, and drops lots of juice
   - 🔷 **Bomber** (wave 8+): lobs goo bombs where you're standing (blue circles show where). They leave a burning puddle that hurts and slows you.
   - 🩷 **Gulper** (wave 11+): the biggest regular blob. It belly-flops: it leaps at where you're standing (a pink ring shows where it'll land), slams down and bursts goo in every direction. Jump or get out of the ring.
-  - 👑 **Boss** (every 5th wave): a giant blob with a big health bar that drops a huge pile of juice. Every boss is one tier tougher than the last and unlocks a new attack. All its attacks get bigger, faster and more frequent, and it gets angry (attacks even faster) below half HP.
+  - 👑 **Boss** (every 5th wave): a giant blob that drops a huge pile of juice. Every boss is one tier tougher than the last and unlocks a new attack. All its attacks get bigger, faster and more frequent, and it gets angry (attacks even faster) below half HP. While a boss is alive, its health bar shows across the top of the screen.
     - **Ground Slam** (all bosses): a red shockwave when it lands from a hop. Jump over it or get out of the way.
     - **Goo Spray** (tier 1+): rings of goo shoot outward. Slip through the gaps.
     - **Charge** (tier 2+): it winds up for a moment, then rams straight at you.

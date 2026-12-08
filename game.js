@@ -1985,6 +1985,13 @@ uniform float uPhase;`)
     $("hp-text").textContent = `HP ${Math.ceil(Math.max(0, player.hp))} / ${player.maxHp}`;
     $("xp-fill").style.width = `${(player.juice / player.xpNeeded) * 100}%`;
     $("xp-text").textContent = `Lv ${player.level}  —  Juice ${Math.floor(player.juice)} / ${player.xpNeeded}`;
+    // Boss health bar across the top while a boss is alive.
+    const boss = state.enemies.find((e) => e.boss && !e.dead);
+    $("boss-bar").classList.toggle("hidden", !boss);
+    if (boss) {
+      $("boss-fill").style.width = `${clamp(boss.hp / boss.maxHp, 0, 1) * 100}%`;
+      $("boss-text").textContent = `${boss.type === "finalBoss" ? "Final Boss" : "Boss"}  ${Math.ceil(Math.max(0, boss.hp))} / ${Math.ceil(boss.maxHp)}`;
+    }
     const t = Math.floor(state.time);
     $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>${DIFFICULTIES[difficulty].name} &middot; Squished: ${state.kills} &middot; Size: ${Math.round(player.size || player.r)}<br>Area: ${biomeAt(player.x, player.y)}` +
       (player.lives ? `<br>Extra lives: ${player.lives}` : "");

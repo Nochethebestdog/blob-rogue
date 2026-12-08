@@ -15,6 +15,10 @@ canvas { display: block; cursor: url("data:image/svg+xml,<svg xmlns='http://www.
 .fill.hp { background: linear-gradient(#ff6b6b, #c0392b); }
 .fill.xp { background: linear-gradient(#7dff9a, #27ae60); }
 .bar span { position: absolute; inset: 0; text-align: center; font-size: 12px; line-height: 14px; text-shadow: 0 1px 2px #000; }
+#boss-bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); width: min(560px, 50vw); height: 24px; border-radius: 12px; pointer-events: none; }
+#boss-bar.hidden { display: none; }
+#boss-bar span { font-size: 14px; line-height: 20px; font-weight: bold; }
+.fill.boss { background: linear-gradient(#ff5a5a, #a3001b); }
 #stats { font-size: 13px; text-shadow: 0 1px 2px #000; line-height: 1.4; }
 
 .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #000b; text-align: center; padding: 20px; }
@@ -133,6 +137,7 @@ body:not([data-mode="play"]):not([data-mode="paused"]):not([data-mode="levelup"]
     <div id="stats"></div>
   </div>
 
+  <div id="boss-bar" class="bar hidden"><div id="boss-fill" class="fill boss"></div><span id="boss-text"></span></div>
   <div id="dmg-nums"></div>
   <div id="banner" class="hidden"></div>
   <div id="abilities"></div>
@@ -2171,6 +2176,13 @@ uniform float uPhase;`)
     $("hp-text").textContent = `HP ${Math.ceil(Math.max(0, player.hp))} / ${player.maxHp}`;
     $("xp-fill").style.width = `${(player.juice / player.xpNeeded) * 100}%`;
     $("xp-text").textContent = `Lv ${player.level}  —  Juice ${Math.floor(player.juice)} / ${player.xpNeeded}`;
+    // Boss health bar across the top while a boss is alive.
+    const boss = state.enemies.find((e) => e.boss && !e.dead);
+    $("boss-bar").classList.toggle("hidden", !boss);
+    if (boss) {
+      $("boss-fill").style.width = `${clamp(boss.hp / boss.maxHp, 0, 1) * 100}%`;
+      $("boss-text").textContent = `${boss.type === "finalBoss" ? "Final Boss" : "Boss"}  ${Math.ceil(Math.max(0, boss.hp))} / ${Math.ceil(boss.maxHp)}`;
+    }
     const t = Math.floor(state.time);
     $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>${DIFFICULTIES[difficulty].name} &middot; Squished: ${state.kills} &middot; Size: ${Math.round(player.size || player.r)}<br>Area: ${biomeAt(player.x, player.y)}` +
       (player.lives ? `<br>Extra lives: ${player.lives}` : "");
