@@ -778,7 +778,7 @@ uniform float uPhase;`)
     boltPool.instanceMatrix.needsUpdate = true;
     if (boltPool.instanceColor) boltPool.instanceColor.needsUpdate = true;
   }
-  const ringPool = makePool(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }), 20, false, ringGeo);
+  const ringPool = makePool(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }), 64, false, ringGeo);
 
   const auraRing = new THREE.Mesh(
     new THREE.RingGeometry(0.8, 1, 48),
@@ -847,6 +847,7 @@ uniform float uPhase;`)
     { id: "sticky", tier: "common", name: "Sticky Goo", desc: "Goo slows blobs it hits (+15% slow)", max: 3, apply: (p) => (p.sticky += 0.15) },
     { id: "buddy", tier: "uncommon", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
     { id: "trail", tier: "rare", name: "Toxic Trail", desc: "Leave a trail of toxic goo that hurts blobs (+8 DPS)", max: 4, apply: (p) => (p.trail += 8) },
+    { id: "armor", tier: "uncommon", name: "Rubbery Skin", desc: "Take 15% less damage", max: 4, apply: (p) => (p.dmgTaken *= 0.85) },
     { id: "thorns", tier: "rare", name: "Spiky Membrane", desc: "Blobs that hurt you take 20 damage back", max: 4, apply: (p) => (p.thorns += 20) },
     { id: "airjump", tier: "common", name: "Bubble Jump", desc: "+1 extra jump in mid-air", max: 2, apply: (p) => (p.airJumps += 1) },
     { id: "reform", tier: "epic", name: "Reform", desc: "When popped, reform once with 50% HP (+1 extra life)", max: 2, apply: (p) => (p.lives += 1) },
@@ -887,7 +888,7 @@ uniform float uPhase;`)
     splitter: { color: "#4dd2ff", r: 24, hp: 50, speed: 70,  dmg: 12, juice: 9,  minWave: 4, splits: true, hop: { every: [1, 1.6], power: 330 } },
     brute:    { color: "#ff8c42", r: 40, hp: 180, speed: 45, dmg: 25, juice: 30, minWave: 6, hop: { every: [2, 3], power: 420 }, sag: 0.56 },
     // Shows up on its own every BOSS_EVERY waves (never from normal spawns).
-    boss:     { color: "#d7263d", r: 75, hp: 700, speed: 70, dmg: 30, juice: 300, minWave: Infinity, boss: true, hop: { every: [2.2, 3.2], power: 700 }, sag: 0.55 },
+    boss:     { color: "#d7263d", r: 75, hp: 200, speed: 70, dmg: 30, juice: 300, minWave: Infinity, boss: true, hop: { every: [2.2, 3.2], power: 700 }, sag: 0.55 },
   };
   const BOSS_EVERY = 5;
 
@@ -902,7 +903,7 @@ uniform float uPhase;`)
     return Object.assign(newBody(CX, CY, 18), {
       baseR: 18, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
       fireDelay: 0.45, fireTimer: 0, dmg: 10, dmgMult: 1, shots: 1, pierce: 0,
-      magnet: 90, juiceMult: 1, regen: 0, aura: 0, splash: 0, vamp: 0, jump: 560, stompMult: 1,
+      magnet: 90, juiceMult: 1, dmgTaken: 1, regen: 0, aura: 0, splash: 0, vamp: 0, jump: 560, stompMult: 1,
       bounces: 0, homing: 0, crit: 0, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
       cdMult: 1, cd: { dash: 0, pound: 0, nova: 0, puddle: 0 }, dash: null, pound: null, trailTimer: 0, orbs: [], rareT: { lightning: 1, meteor: 1, frost: 1, blackhole: 1 },
       juice: 0, totalJuice: 0, size: 18, level: 1, xpNeeded: 10, invuln: 0, upgrades: {}, flow: true,
@@ -1180,6 +1181,95 @@ uniform float uPhase;`)
   for (const b of document.querySelectorAll(".diff-btn")) b.onclick = () => setDifficulty(b.dataset.diff);
   setDifficulty(difficulty);
 
+  // ---------- Boss attacks ----------
+  // Each boss is one tier higher than the last (wave 5 = tier 1, wave 10 = tier 2, ...).
+  // Higher tiers unlock new attacks and make every attack bigger, faster and more frequent.
+  // Below half HP a boss gets angry and attacks even more often.
+  const BOSS_ATTACKS = [
+    { id: "spray", tier: 1 },  // rings of goo flying outward, with gaps to slip through
+    { id: "charge", tier: 2 }, // flashes, then rams straight at you
+    { id: "rain", tier: 3 },   // goo globs fall where you're standing (red circles show where)
+    { id: "spiral", tier: 4 }, // a spinning stream of goo
+  ];
+  function bossShot(e, a, speed, tier) {
+    state.enemyBullets.push({ x: e.x + Math.cos(a) * e.r, y: e.y + Math.sin(a) * e.r, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+      r: 9 + tier, dmg: e.dmg * 0.5, life: 4, h: Math.max(14, e.z - e.r * 0.5) });
+  }
+  function bossBrain(e, dt, dx, dy, d) {
+    const T = e.tier, angry = e.hp < e.maxHp * 0.5;
+    // Ground slam whenever it lands from a hop: jump or get out of the red ring.
+    if (!e.grounded) e.airT = (e.airT || 0) + dt;
+    else if (e.airT > 0.35) {
+      e.airT = 0;
+      const R = e.r + 190 + 40 * T;
+      state.rings.push({ x: e.x, y: e.y, r: 10, maxR: R, life: 0.45, maxLife: 0.45, color: "#ff4b4b" });
+      state.shake = Math.max(state.shake, 10);
+      splat(e.x, e.y, 5, e.color, 20);
+      if (d < R + player.r && player.z - player.r < 25 && hurtPlayer(e.dmg * 0.8)) {
+        player.vx += (-dx / d) * 500; player.vy += (-dy / d) * 500; player.vz += 300;
+      }
+      if (T >= 3) for (let i = 0; i < 6 + 2 * T; i++) bossShot(e, (i / (6 + 2 * T)) * Math.PI * 2, 180 + 20 * T, T);
+    } else e.airT = 0;
+
+    const A = e.attack;
+    if (!A) {
+      e.atkT = (e.atkT ?? 2) - dt * (angry ? 1.6 : 1);
+      if (e.atkT > 0 || d > 900) return;
+      const opts = BOSS_ATTACKS.filter((k) => k.tier <= T && k.id !== e.lastAtk);
+      const id = (opts.length ? opts : BOSS_ATTACKS.filter((k) => k.tier <= T))[Math.floor(rand(0, opts.length || 1))].id;
+      e.lastAtk = id;
+      e.atkT = Math.max(1.4, 4.2 - 0.5 * T);
+      e.attack = { id, t: 0, n: 0, aim: Math.atan2(dy, dx) };
+      if (id === "charge") e.flash = 0.7;
+      return;
+    }
+    A.t += dt;
+    if (A.id === "spray") {
+      // 1 ring at tier 1, then more rings (each rotated) as tiers go up.
+      const rings = Math.min(1 + Math.floor(T / 2) + (angry ? 1 : 0), 5), n = 10 + 3 * T;
+      e.desX = e.desY = 0;
+      if (A.t > 0.35 + A.n * 0.45 && A.n < rings) {
+        const off = rand(0, Math.PI * 2);
+        for (let i = 0; i < n; i++) bossShot(e, off + (i / n) * Math.PI * 2, 170 + 25 * T, T);
+        e.flash = 0.1; A.n++;
+      }
+      if (A.n >= rings) e.attack = null;
+    } else if (A.id === "charge") {
+      const charges = T >= 4 || angry ? 2 : 1;
+      if (A.t < 0.7) { e.desX = e.desY = 0; A.aim = Math.atan2(dy, dx); e.face = A.aim; return; }
+      if (A.t < 1.3) {
+        const spd = 520 + 70 * T;
+        e.desX = e.vx = Math.cos(A.aim) * spd; e.desY = e.vy = Math.sin(A.aim) * spd;
+        if (Math.random() < 0.5) splat(e.x, e.y, 5, e.color, 1);
+        return;
+      }
+      if (++A.n < charges) { A.t = 0.2; e.flash = 0.5; } else e.attack = null;
+    } else if (A.id === "rain") {
+      const n = 3 + 2 * T, fall = Math.max(0.75, 1.3 - 0.1 * T);
+      if (A.n === 0) {
+        for (let i = 0; i < n; i++) {
+          // First glob lands right where you are, the rest scatter around and ahead of you.
+          const lead = i === 0 ? 0 : rand(0, 0.6);
+          const x = player.x + player.vx * lead + (i ? rand(-160, 160) : 0), y = player.y + player.vy * lead + (i ? rand(-160, 160) : 0);
+          const blast = 55 + 5 * T;
+          state.rings.push({ x, y, r: blast, maxR: blast, life: fall, maxLife: fall, color: "#ff4b4b", fixed: true });
+          state.rings.push({ x, y, r: 0, maxR: blast, life: fall, maxLife: fall, color: "#ff9b9b" });
+          state.enemyBullets.push({ x, y, vx: 0, vy: 0, vh: -650 / fall, r: 16, dmg: e.dmg * 0.7, life: fall + 1, h: 650, blast });
+        }
+        A.n = 1;
+      }
+      if (A.t > 0.4) e.attack = null;
+    } else if (A.id === "spiral") {
+      const dur = 2 + 0.3 * T, arms = T >= 6 ? 3 : 2;
+      e.desX = e.desY = 0;
+      while (A.n < A.t * (10 + T)) {
+        for (let k = 0; k < arms; k++) bossShot(e, A.n * 0.35 + (k / arms) * Math.PI * 2, 200 + 15 * T, T);
+        A.n++;
+      }
+      if (A.t > dur) e.attack = null;
+    }
+  }
+
   let bannerTimer = 0;
   function showBanner(text) {
     $("banner").textContent = text;
@@ -1190,7 +1280,7 @@ uniform float uPhase;`)
 
   function hurtPlayer(amount) {
     if (player.invuln > 0) return false;
-    player.hp -= amount * DIFFICULTIES[difficulty].dmg;
+    player.hp -= amount * DIFFICULTIES[difficulty].dmg * player.dmgTaken;
     player.invuln = 0.5;
     state.shake = 12;
     splat(player.x, player.y, player.z, "#7dff9a", 10);
@@ -1297,7 +1387,8 @@ uniform float uPhase;`)
     if (state.waveTimer > 30) {
       state.waveTimer = 0; state.wave++;
       if (state.wave % BOSS_EVERY === 0) {
-        spawnEnemy("boss", undefined, undefined, 1 + (state.wave / BOSS_EVERY - 1) * 0.5);
+        const tier = state.wave / BOSS_EVERY;
+        spawnEnemy("boss", undefined, undefined, 1 + (tier - 1) * 0.5).tier = tier;
         showBanner(`BOSS WAVE ${state.wave}!`);
       }
     }
@@ -1357,21 +1448,8 @@ uniform float uPhase;`)
       e.desX = dirX * e.speed * slowMult; e.desY = dirY * e.speed * slowMult;
       e.face = Math.atan2(dy, dx);
       e.flash -= dt;
-      // Bosses slam the ground when they land: jump or get away from the shockwave.
-      if (e.boss) {
-        if (!e.grounded) e.airT = (e.airT || 0) + dt;
-        else if (e.airT > 0.35) {
-          e.airT = 0;
-          const R = e.r + 230;
-          state.rings.push({ x: e.x, y: e.y, r: 10, maxR: R, life: 0.45, maxLife: 0.45, color: "#ff4b4b" });
-          state.shake = Math.max(state.shake, 10);
-          splat(e.x, e.y, 5, e.color, 20);
-          if (d < R + player.r && player.z - player.r < 25 && hurtPlayer(e.dmg * 0.8)) {
-            player.vx += (-dx / d) * 500; player.vy += (-dy / d) * 500; player.vz += 300;
-          }
-        } else e.airT = 0;
-      }
-      if (e.hop && e.grounded) {
+      if (e.boss) bossBrain(e, dt, dx, dy, d);
+      if (e.hop && e.grounded && !e.attack) {
         e.hopTimer -= dt;
         if (e.hopTimer <= 0) {
           e.hopTimer = rand(...e.hop.every);
@@ -1468,7 +1546,7 @@ uniform float uPhase;`)
       }
     }
     state.puddles = state.puddles.filter((p) => p.life > 0);
-    for (const r of state.rings) { r.life -= dt; r.r = r.maxR * (1 - (r.life / r.maxLife) ** 2); }
+    for (const r of state.rings) { r.life -= dt; r.r = r.fixed ? r.maxR : r.maxR * (1 - (r.life / r.maxLife) ** 2); }
     state.rings = state.rings.filter((r) => r.life > 0);
 
     updateAim();
@@ -1531,6 +1609,17 @@ uniform float uPhase;`)
     // Enemy spit
     for (const b of state.enemyBullets) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+      // Falling boss globs explode where they land.
+      if (b.blast) {
+        b.h += b.vh * dt;
+        if (b.h <= 8) {
+          b.life = 0;
+          splat(b.x, b.y, 8, "#d7263d", 12);
+          state.rings.push({ x: b.x, y: b.y, r: 10, maxR: b.blast, life: 0.25, maxLife: 0.25, color: "#ff4b4b" });
+          if (dist(b, player) < b.blast + player.r * 0.5 && player.z - player.r < 30) hurtPlayer(b.dmg);
+        }
+        continue;
+      }
       if (insideObstacle(b.x, b.y, b.r, b.h)) { b.life = 0; splat(b.x, b.y, b.h, "#d6a8ff", 4); continue; }
       if (dist(b, player) < b.r + player.r && Math.abs(b.h - player.z) < player.r + b.r) { hurtPlayer(b.dmg); b.life = 0; }
     }

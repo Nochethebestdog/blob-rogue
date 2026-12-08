@@ -33,12 +33,17 @@ python3 build.py
   - 🟣 **Spitter**: keeps its distance and shoots goo
   - 🔵 **Splitter**: splits into two smaller blobs when popped
   - 🟠 **Brute**: big, slow, tanky, and drops lots of juice
-  - 👑 **Boss** (every 5th wave): a giant blob with a big health bar. It slams the ground when it lands, sending out a red shockwave: jump over it or get out of the way. Squishing it gives a huge pile of juice. Each boss is bigger and tougher than the last.
+  - 👑 **Boss** (every 5th wave): a giant blob with a big health bar that drops a huge pile of juice. Every boss is one tier tougher than the last and unlocks a new attack. All its attacks get bigger, faster and more frequent, and it gets angry (attacks even faster) below half HP.
+    - **Ground Slam** (all bosses): a red shockwave when it lands from a hop. Jump over it or get out of the way.
+    - **Goo Spray** (tier 1+): rings of goo shoot outward. Slip through the gaps.
+    - **Charge** (tier 2+): it flashes white, then rams straight at you.
+    - **Goo Rain** (tier 3+): globs fall from the sky. Red circles show where they'll land. From tier 3 its slams also spray goo.
+    - **Spiral** (tier 4+): a spinning stream of goo.
   - Tougher blobs drop more juice, and every blob drops more juice in later waves.
 - **Upgrades (mutations):** Thicker Goo, Acidic Spit, Rapid Squirt, Slippery, Split Spit, Piercing Glob, Juice Magnet, Big Gulp, Regrowth, Acid Skin, Splash Goo, Slurp Heal, Spring Goo (higher jumps), Heavy Landing (stronger stomps), Bouncy Goo (ricochets), Seeker Goo (homing), Lucky Glob (crits), Sticky Goo (slows), Blob Buddy (orbiting mini blobs), Toxic Trail, Spiky Membrane (thorns), Bubble Jump (double jump), Reform (extra life) and Quick Recovery (faster ability cooldowns).
 - **Upgrade rarities:** every upgrade has a rarity, and better ones show up less often. The card color tells you which:
   - ⚪ **Common** (gray): Thicker Goo, Slippery, Juice Magnet, Spring Goo, Regrowth, Big Gulp, Sticky Goo, Heavy Landing, Bouncy Goo, Bubble Jump
-  - 🟢 **Uncommon** (green): Acidic Spit, Rapid Squirt, Acid Skin, Quick Recovery, Splash Goo, Lucky Glob, Blob Buddy (mini blobs that circle you on the ground), Sticky Puddle
+  - 🟢 **Uncommon** (green): Acidic Spit, Rapid Squirt, Acid Skin, Rubbery Skin (take 15% less damage), Quick Recovery, Splash Goo, Lucky Glob, Blob Buddy (mini blobs that circle you on the ground), Sticky Puddle
   - 🔵 **Rare** (blue): Split Spit, Piercing Glob, Seeker Goo, Ground Slam, Slime Dash, Toxic Trail, Spiky Membrane, Slurp Heal
   - 🟣 **Epic** (purple): Reform, Goo Nova, **Chain Lightning** (zaps a blob and chains to more), **Frost Pulse** (freezes everything around you)
   - 🟠 **Legendary** (orange): **Goo Meteors** (exploding goo rains from the sky), **Black Hole** (opens at your cursor and sucks blobs in)
