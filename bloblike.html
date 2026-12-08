@@ -617,8 +617,9 @@ import(threeSource).then((THREE) => {
     pmrem.dispose();
     return tex;
   })();
+  const BLOB_OPACITY = 0.8;
   function makeSquishMaterial(color) {
-    const mat = new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity: 0.8, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15, envMap: blobEnv, envMapIntensity: 0.6 });
+    const mat = new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity: BLOB_OPACITY, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15, envMap: blobEnv, envMapIntensity: 0.6 });
     const u = {
       uPlanes: { value: Array.from({ length: MAX_PLANES }, () => new THREE.Vector4()) },
       uPlaneCount: { value: 0 },
@@ -727,8 +728,8 @@ uniform float uPhase;`)
   }
 
   const sphereGeo = new THREE.SphereGeometry(1, 32, 24);
-  const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.3 });
-  const pupilMat = new THREE.MeshStandardMaterial({ color: "#111111", roughness: 0.2 });
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: "#ffffff", transparent: true, opacity: BLOB_OPACITY, roughness: 0.3 });
+  const pupilMat = new THREE.MeshStandardMaterial({ color: "#111111", transparent: true, opacity: BLOB_OPACITY, roughness: 0.2 });
 
   // Unit-size blob centered on its group; the face (eyes) points along +X.
   function makeBlob(color) {
@@ -945,7 +946,7 @@ uniform float uPhase;`)
   const particlePool = makePool(new THREE.MeshStandardMaterial({ roughness: 0.4 }), 2000);
   const bulletPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#3a8a4a", roughness: 0.2 }), 600, true);
   const enemyBulletPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#5a2d8a", roughness: 0.2 }), 400, true);
-  const orbPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#1f6b34", roughness: 0.2 }), 16, true);
+  const orbPool = makePool(new THREE.MeshStandardMaterial({ transparent: true, opacity: BLOB_OPACITY, emissive: "#1f6b34", roughness: 0.2 }), 16, true);
   const puddleGeo = new THREE.CylinderGeometry(1, 1, 1, 28);
   const puddlePool = makePool(new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.5, depthWrite: false, roughness: 0.15 }), 300, false, puddleGeo);
   puddlePool.renderOrder = 1;
