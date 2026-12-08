@@ -818,48 +818,56 @@ uniform float uPhase;`)
   }
 
   // ---------- Upgrades ----------
+  // Better upgrades are rarer. `weight` is how likely each card is to be offered.
+  const TIERS = {
+    common: { name: "Common", weight: 1 },
+    uncommon: { name: "Uncommon", weight: 0.6 },
+    rare: { name: "Rare", weight: 0.3 },
+    epic: { name: "Epic", weight: 0.12 },
+    legendary: { name: "Legendary", weight: 0.05 },
+  };
   const UPGRADES = [
-    { id: "hp", name: "Thicker Goo", desc: "+25 max HP and heal 25", max: 10, apply: (p) => { p.maxHp += 25; p.hp += 25; } },
-    { id: "dmg", name: "Acidic Spit", desc: "+25% goo damage", max: 10, apply: (p) => (p.dmgMult += 0.25) },
-    { id: "rate", name: "Rapid Squirt", desc: "Shoot 18% faster", max: 8, apply: (p) => (p.fireDelay *= 0.82) },
-    { id: "speed", name: "Slippery", desc: "+12% move speed", max: 6, apply: (p) => (p.speedMult += 0.12) },
-    { id: "multi", name: "Split Spit", desc: "+1 goo projectile", max: 5, apply: (p) => (p.shots += 1) },
-    { id: "pierce", name: "Piercing Glob", desc: "Goo passes through +1 blob", max: 4, apply: (p) => (p.pierce += 1) },
-    { id: "magnet", name: "Juice Magnet", desc: "+60% juice pickup range", max: 5, apply: (p) => (p.magnet *= 1.6) },
-    { id: "gulp", name: "Big Gulp", desc: "+25% juice from each drop", max: 5, apply: (p) => (p.juiceMult += 0.25) },
-    { id: "regen", name: "Regrowth", desc: "Regenerate +1.5 HP/sec", max: 5, apply: (p) => (p.regen += 1.5) },
-    { id: "acid", name: "Acid Skin", desc: "Damage blobs touching you (+10 DPS)", max: 6, apply: (p) => (p.aura += 10) },
-    { id: "splash", name: "Splash Goo", desc: "Goo explodes on hit (+30% splash)", max: 4, apply: (p) => (p.splash += 0.3) },
-    { id: "vamp", name: "Slurp Heal", desc: "Heal 2 HP per juice drop absorbed", max: 4, apply: (p) => (p.vamp += 2) },
-    { id: "spring", name: "Spring Goo", desc: "Jump 15% higher", max: 4, apply: (p) => (p.jump *= 1.15) },
-    { id: "stomp", name: "Heavy Landing", desc: "+60% stomp damage", max: 5, apply: (p) => (p.stompMult += 0.6) },
-    { id: "bounce", name: "Bouncy Goo", desc: "Goo ricochets off walls and rocks (+1 bounce)", max: 3, apply: (p) => (p.bounces += 1) },
-    { id: "homing", name: "Seeker Goo", desc: "Goo curves toward nearby blobs", max: 3, apply: (p) => (p.homing += 1) },
-    { id: "crit", name: "Lucky Glob", desc: "+10% chance for goo to deal double damage", max: 5, apply: (p) => (p.crit += 0.1) },
-    { id: "sticky", name: "Sticky Goo", desc: "Goo slows blobs it hits (+15% slow)", max: 3, apply: (p) => (p.sticky += 0.15) },
-    { id: "buddy", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
-    { id: "trail", name: "Toxic Trail", desc: "Leave a trail of toxic goo that hurts blobs (+8 DPS)", max: 4, apply: (p) => (p.trail += 8) },
-    { id: "thorns", name: "Spiky Membrane", desc: "Blobs that hurt you take 20 damage back", max: 4, apply: (p) => (p.thorns += 20) },
-    { id: "airjump", name: "Bubble Jump", desc: "+1 extra jump in mid-air", max: 2, apply: (p) => (p.airJumps += 1) },
-    { id: "reform", name: "Reform", desc: "When popped, reform once with 50% HP (+1 extra life)", max: 2, apply: (p) => (p.lives += 1) },
-    { id: "cooldown", name: "Quick Recovery", desc: "Abilities recharge 15% faster", max: 3, req: (p) => ABILITIES.some((a) => p.upgrades[a.id]), apply: (p) => (p.cdMult *= 0.85) },
-    // Rare upgrades: much less likely to show up, but very strong.
-    { id: "lightning", rare: true, name: "Chain Lightning", max: 4, apply: () => {},
+    { id: "hp", tier: "common", name: "Thicker Goo", desc: "+25 max HP and heal 25", max: 10, apply: (p) => { p.maxHp += 25; p.hp += 25; } },
+    { id: "dmg", tier: "uncommon", name: "Acidic Spit", desc: "+25% goo damage", max: 10, apply: (p) => (p.dmgMult += 0.25) },
+    { id: "rate", tier: "uncommon", name: "Rapid Squirt", desc: "Shoot 18% faster", max: 8, apply: (p) => (p.fireDelay *= 0.82) },
+    { id: "speed", tier: "common", name: "Slippery", desc: "+12% move speed", max: 6, apply: (p) => (p.speedMult += 0.12) },
+    { id: "multi", tier: "rare", name: "Split Spit", desc: "+1 goo projectile", max: 5, apply: (p) => (p.shots += 1) },
+    { id: "pierce", tier: "rare", name: "Piercing Glob", desc: "Goo passes through +1 blob", max: 4, apply: (p) => (p.pierce += 1) },
+    { id: "magnet", tier: "common", name: "Juice Magnet", desc: "+60% juice pickup range", max: 5, apply: (p) => (p.magnet *= 1.6) },
+    { id: "gulp", tier: "common", name: "Big Gulp", desc: "+25% juice from each drop", max: 5, apply: (p) => (p.juiceMult += 0.25) },
+    { id: "regen", tier: "common", name: "Regrowth", desc: "Regenerate +1.5 HP/sec", max: 5, apply: (p) => (p.regen += 1.5) },
+    { id: "acid", tier: "uncommon", name: "Acid Skin", desc: "Damage blobs touching you (+10 DPS)", max: 6, apply: (p) => (p.aura += 10) },
+    { id: "splash", tier: "rare", name: "Splash Goo", desc: "Goo explodes on hit (+30% splash)", max: 4, apply: (p) => (p.splash += 0.3) },
+    { id: "vamp", tier: "uncommon", name: "Slurp Heal", desc: "Heal 2 HP per juice drop absorbed", max: 4, apply: (p) => (p.vamp += 2) },
+    { id: "spring", tier: "common", name: "Spring Goo", desc: "Jump 15% higher", max: 4, apply: (p) => (p.jump *= 1.15) },
+    { id: "stomp", tier: "uncommon", name: "Heavy Landing", desc: "+60% stomp damage", max: 5, apply: (p) => (p.stompMult += 0.6) },
+    { id: "bounce", tier: "uncommon", name: "Bouncy Goo", desc: "Goo ricochets off walls and rocks (+1 bounce)", max: 3, apply: (p) => (p.bounces += 1) },
+    { id: "homing", tier: "rare", name: "Seeker Goo", desc: "Goo curves toward nearby blobs", max: 3, apply: (p) => (p.homing += 1) },
+    { id: "crit", tier: "rare", name: "Lucky Glob", desc: "+10% chance for goo to deal double damage", max: 5, apply: (p) => (p.crit += 0.1) },
+    { id: "sticky", tier: "common", name: "Sticky Goo", desc: "Goo slows blobs it hits (+15% slow)", max: 3, apply: (p) => (p.sticky += 0.15) },
+    { id: "buddy", tier: "rare", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
+    { id: "trail", tier: "uncommon", name: "Toxic Trail", desc: "Leave a trail of toxic goo that hurts blobs (+8 DPS)", max: 4, apply: (p) => (p.trail += 8) },
+    { id: "thorns", tier: "uncommon", name: "Spiky Membrane", desc: "Blobs that hurt you take 20 damage back", max: 4, apply: (p) => (p.thorns += 20) },
+    { id: "airjump", tier: "rare", name: "Bubble Jump", desc: "+1 extra jump in mid-air", max: 2, apply: (p) => (p.airJumps += 1) },
+    { id: "reform", tier: "epic", name: "Reform", desc: "When popped, reform once with 50% HP (+1 extra life)", max: 2, apply: (p) => (p.lives += 1) },
+    { id: "cooldown", tier: "uncommon", name: "Quick Recovery", desc: "Abilities recharge 15% faster", max: 3, req: (p) => ABILITIES.some((a) => p.upgrades[a.id]), apply: (p) => (p.cdMult *= 0.85) },
+    // Passive powers that trigger on their own.
+    { id: "lightning", tier: "epic", name: "Chain Lightning", max: 4, apply: () => {},
       desc: (l) => (l ? "Lightning strikes more often, chains to +1 blob, +15 damage" : "Every few seconds, lightning zaps the nearest blob and chains to 2 more") },
-    { id: "meteor", rare: true, name: "Goo Meteors", max: 3, apply: () => {},
+    { id: "meteor", tier: "legendary", name: "Goo Meteors", max: 3, apply: () => {},
       desc: (l) => (l ? "Meteors fall more often, bigger and stronger blasts" : "Giant globs of goo rain down on nearby blobs and explode") },
-    { id: "frost", rare: true, name: "Frost Pulse", max: 3, apply: () => {},
+    { id: "frost", tier: "epic", name: "Frost Pulse", max: 3, apply: () => {},
       desc: (l) => (l ? "Frost pulse reaches further, freezes longer, hits harder" : "Every 5 seconds, an icy pulse freezes and damages blobs around you") },
-    { id: "blackhole", rare: true, name: "Black Hole", max: 3, apply: () => {},
+    { id: "blackhole", tier: "legendary", name: "Black Hole", max: 3, apply: () => {},
       desc: (l) => (l ? "Black holes pull harder, last longer, crush more" : "Every 7 seconds, a black hole opens at your cursor and sucks blobs in") },
     // Active abilities: the first pick unlocks the ability, later picks power it up.
-    { id: "dash", ability: true, name: "Slime Dash", max: 4, apply: () => {},
+    { id: "dash", tier: "epic", ability: true, name: "Slime Dash", max: 4, apply: () => {},
       desc: (l) => (l ? "Dash: -0.5s cooldown, +50% damage" : "NEW ABILITY [Shift]: dash through blobs, damaging them. Can't be hurt while dashing") },
-    { id: "pound", ability: true, name: "Ground Slam", max: 4, apply: () => {},
+    { id: "pound", tier: "rare", ability: true, name: "Ground Slam", max: 4, apply: () => {},
       desc: (l) => (l ? "Slam: -1s cooldown, bigger and stronger shockwave" : "NEW ABILITY [Q]: leap and slam down, sending out a shockwave") },
-    { id: "nova", ability: true, name: "Goo Nova", max: 4, apply: () => {},
+    { id: "nova", tier: "epic", ability: true, name: "Goo Nova", max: 4, apply: () => {},
       desc: (l) => (l ? "Nova: +4 globs, stronger, faster recharge" : "NEW ABILITY [E]: burst goo in every direction") },
-    { id: "puddle", ability: true, name: "Sticky Puddle", max: 4, apply: () => {},
+    { id: "puddle", tier: "rare", ability: true, name: "Sticky Puddle", max: 4, apply: () => {},
       desc: (l) => (l ? "Puddle: bigger, lasts longer, more damage" : "NEW ABILITY [R]: drop a puddle that slows and melts blobs") },
   ];
 
@@ -1211,7 +1219,7 @@ uniform float uPhase;`)
     const pool = UPGRADES.filter((u) => (player.upgrades[u.id] || 0) < u.max && (!u.req || u.req(player)));
     currentChoices = [];
     while (currentChoices.length < 3 && pool.length) {
-      const w = pool.map((u) => (u.rare ? 0.25 : 1));
+      const w = pool.map((u) => TIERS[u.tier].weight);
       let r = Math.random() * w.reduce((a, b) => a + b, 0), i = 0;
       while ((r -= w[i]) > 0 && i < pool.length - 1) i++;
       currentChoices.push(pool.splice(i, 1)[0]);
@@ -1224,8 +1232,8 @@ uniform float uPhase;`)
       const el = document.createElement("div");
       const lvl = player.upgrades[u.id] || 0;
       const desc = typeof u.desc === "function" ? u.desc(lvl) : u.desc;
-      el.className = "choice" + (u.ability ? " ability-choice" : "") + (u.rare ? " rare-choice" : "");
-      el.innerHTML = `<div class="key">[${i + 1}]${u.ability ? " ABILITY" : ""}${u.rare ? " ★ RARE" : ""}</div><div class="name">${u.name}</div><div class="desc">${desc}</div><div class="lvl">Lv ${lvl} → ${lvl + 1}</div>`;
+      el.className = `choice tier-${u.tier}`;
+      el.innerHTML = `<div class="key">[${i + 1}] ${"★".repeat(Object.keys(TIERS).indexOf(u.tier))}${u.tier === "common" ? "" : " "}${TIERS[u.tier].name.toUpperCase()}${u.ability ? " ABILITY" : ""}</div><div class="name">${u.name}</div><div class="desc">${desc}</div><div class="lvl">Lv ${lvl} → ${lvl + 1}</div>`;
       el.onclick = () => pickUpgrade(i);
       box.appendChild(el);
     });

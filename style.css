@@ -1,6 +1,6 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 100%; height: 100%; overflow: hidden; background: #111; font-family: "Trebuchet MS", sans-serif; color: #fff; }
-canvas { display: block; cursor: crosshair; }
+canvas { display: block; cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><g fill='none' stroke-linecap='round'><g stroke='%23000' stroke-opacity='.7' stroke-width='5'><circle cx='16' cy='16' r='8'/><path d='M16 2v7M16 23v7M2 16h7M23 16h7'/></g><g stroke='%23fff' stroke-width='2.5'><circle cx='16' cy='16' r='8'/><path d='M16 2v7M16 23v7M2 16h7M23 16h7'/></g></g><circle cx='16' cy='16' r='2' fill='%23fff' stroke='%23000'/></svg>") 16 16, crosshair; }
 
 #hud { position: fixed; top: 12px; left: 12px; width: 260px; pointer-events: none; }
 .bar { position: relative; height: 18px; background: #0008; border: 2px solid #fff4; border-radius: 9px; margin-bottom: 6px; overflow: hidden; }
@@ -33,12 +33,16 @@ button:disabled { opacity: 0.6; cursor: default; }
 .choice .desc { font-size: 14px; }
 .choice .lvl { font-size: 12px; opacity: 0.7; margin-top: 6px; }
 #final-stats { font-size: 18px; line-height: 1.6; }
-.choice.ability-choice { border-color: #ffd93d; background: #2b2a1d; }
-.choice.ability-choice:hover { background: #403c26; }
-.choice.ability-choice .name { color: #ffd93d; }
-.choice.rare-choice { border-color: #c77dff; background: #261a35; box-shadow: 0 0 18px #c77dff88; }
-.choice.rare-choice:hover { background: #352450; }
-.choice.rare-choice .name, .choice.rare-choice .key { color: #d9a6ff; }
+.choice.tier-common { border-color: #cfd8dc; background: #24282a; }
+.choice.tier-common .name { color: #e6eef1; }
+.choice.tier-uncommon { border-color: #7dff9a; }
+.choice.tier-rare { border-color: #4fc3ff; background: #182a38; box-shadow: 0 0 10px #4fc3ff66; }
+.choice.tier-rare .name, .choice.tier-rare .key { color: #8fd8ff; }
+.choice.tier-epic { border-color: #c77dff; background: #261a35; box-shadow: 0 0 16px #c77dff88; }
+.choice.tier-epic .name, .choice.tier-epic .key { color: #d9a6ff; }
+.choice.tier-legendary { border-color: #ffa53d; background: #35240f; box-shadow: 0 0 24px #ffa53daa; }
+.choice.tier-legendary .name, .choice.tier-legendary .key { color: #ffc070; }
+.choice.tier-common:hover, .choice.tier-rare:hover, .choice.tier-epic:hover, .choice.tier-legendary:hover { filter: brightness(1.25); }
 
 #abilities { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: none; }
 .ability { position: relative; width: 64px; height: 64px; border-radius: 14px; background: #0009; border: 3px solid #fff4; overflow: hidden; text-align: center; text-shadow: 0 1px 2px #000; }

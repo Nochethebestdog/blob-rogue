@@ -34,8 +34,13 @@ python3 build.py
   - 🔵 **Splitter**: splits into two smaller blobs when popped
   - 🟠 **Brute**: big, slow, tanky, and drops lots of juice
 - **Upgrades (mutations):** Thicker Goo, Acidic Spit, Rapid Squirt, Slippery, Split Spit, Piercing Glob, Juice Magnet, Big Gulp, Regrowth, Acid Skin, Splash Goo, Slurp Heal, Spring Goo (higher jumps), Heavy Landing (stronger stomps), Bouncy Goo (ricochets), Seeker Goo (homing), Lucky Glob (crits), Sticky Goo (slows), Blob Buddy (orbiting mini blobs), Toxic Trail, Spiky Membrane (thorns), Bubble Jump (double jump), Reform (extra life) and Quick Recovery (faster ability cooldowns).
-- **★ Rare upgrades** (purple cards, ~1 in 9 level-ups): **Chain Lightning** (zaps a blob and chains to more), **Goo Meteors** (exploding goo rains from the sky), **Frost Pulse** (freezes everything around you) and **Black Hole** (opens at your cursor and sucks blobs in).
-- **Abilities:** some level-up picks (gold cards) unlock an active ability. Picking it again powers it up. Cooldowns show at the bottom of the screen.
+- **Upgrade rarities:** every upgrade has a rarity, and better ones show up less often. The card color tells you which:
+  - ⚪ **Common** (gray): Thicker Goo, Slippery, Juice Magnet, Spring Goo, Regrowth, Big Gulp, Sticky Goo
+  - 🟢 **Uncommon** (green): Acidic Spit, Rapid Squirt, Slurp Heal, Heavy Landing, Acid Skin, Toxic Trail, Spiky Membrane, Bouncy Goo, Quick Recovery
+  - 🔵 **Rare** (blue): Split Spit, Piercing Glob, Splash Goo, Seeker Goo, Lucky Glob, Blob Buddy, Bubble Jump, Ground Slam, Sticky Puddle
+  - 🟣 **Epic** (purple): Reform, Slime Dash, Goo Nova, **Chain Lightning** (zaps a blob and chains to more), **Frost Pulse** (freezes everything around you)
+  - 🟠 **Legendary** (orange): **Goo Meteors** (exploding goo rains from the sky), **Black Hole** (opens at your cursor and sucks blobs in)
+- **Abilities:** some level-up picks (marked ABILITY) unlock an active ability. Picking it again powers it up. Cooldowns show at the bottom of the screen.
   - **Slime Dash** (Shift): dash through blobs, damaging them. You can't be hurt while dashing.
   - **Ground Slam** (Q): leap up and slam down, sending out a shockwave.
   - **Goo Nova** (E): burst goo in every direction.
