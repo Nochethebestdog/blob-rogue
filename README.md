@@ -43,7 +43,7 @@ python3 build.py
 - **Difficulty:** pick Easy, Normal or Hard on the title or game-over screen. Hard is full damage, Normal takes 2/3 damage and Easy takes 1/3. Your choice is remembered.
 - **Squishy physics:** every blob, including you, is a soft body. Blobs sag and spread out where they sit on the ground with a rounded, bead-like edge, stretch tall in the air, jiggle when they land, squash into each other and splat against walls and rocks. Enemies drop in from the sky and bounce on landing.
 - **Endless map:** the world has no edges. It is procedurally generated in chunks as you roam and is different every run. It has four biomes: Meadow, Rocky, Grove (giant mushrooms) and Crystal. The HUD shows which one you're in. Far-away chunks, enemies and juice are cleaned up so it stays smooth.
-- **Grow to climb:** rocks, walls and boulders block small blobs. Once you're big enough, you roll up and over them and can stand on top. Goo flies over low rocks, and mushroom caps are bouncy. Your goo flows and squeezes around obstacles and drapes over them like real slime.
+- **Grow to climb:** rocks, walls and boulders block small blobs. Once you're big enough, you roll up and over them and can stand on top. Goo flies over low rocks, and mushroom caps are bouncy. Your goo flows and squeezes around obstacles and drapes over them like real slime. Once you're big enough (around size 40), you ooze right through small rocks, crystals and mushroom stems, and your body flows around them. Walls and big boulders always stay solid.
 - **Camera:** a 45° view that follows you. Spin it with the arrow keys; it zooms out as you grow.
 - **Permadeath:** when you pop, the run is over.
 

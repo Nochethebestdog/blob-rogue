@@ -369,7 +369,7 @@ import(threeSource).then((THREE) => {
     function addRock(x, y, r) {
       const sy = R(0.55, 0.9);
       put("rock", rockColors[Math.floor(R(0, 3))], x, r * 0.25, y, r, r * sy, r, R(0, 0.4), R(0, 6), R(0, 0.4));
-      obs.push({ kind: "circle", x, y, r: r * 0.92, reach: r, h: r * (0.25 + sy) * 0.92 });
+      obs.push({ kind: "circle", x, y, r: r * 0.92, reach: r, h: r * (0.25 + sy) * 0.92, flowR: r * 0.92 });
     }
     function addMushroom(x, y, capR) {
       const stemH = capR * 0.9, capY = stemH * 0.92;
@@ -379,7 +379,7 @@ import(threeSource).then((THREE) => {
         const a = R(0, Math.PI * 2), t = R(0.3, 1.1), s = capR * 0.1;
         put("dot", "#ffffff", x + Math.sin(t) * Math.cos(a) * capR * 0.97, capY + Math.cos(t) * capR * 0.58, y + Math.sin(t) * Math.sin(a) * capR * 0.97, s, s, s);
       }
-      obs.push({ kind: "circle", x, y, r: capR * 0.85, reach: capR, h: capY + capR * 0.55, bouncy: true });
+      obs.push({ kind: "circle", x, y, r: capR * 0.85, reach: capR, h: capY + capR * 0.55, bouncy: true, flowR: capR * 0.3 });
     }
     function addCrystal(x, y, r) {
       let top = 0;
@@ -388,7 +388,7 @@ import(threeSource).then((THREE) => {
         top = Math.max(top, h - 4);
         put("crystal", "#7fe7ff", x + R(-r, r) * 0.4, h / 2 - 4, y + R(-r, r) * 0.4, w, h, w, R(-0.35, 0.35), R(0, 6), R(-0.35, 0.35));
       }
-      obs.push({ kind: "circle", x, y, r: r * 0.8, reach: r, h: top * 0.85 });
+      obs.push({ kind: "circle", x, y, r: r * 0.8, reach: r, h: top * 0.85, flowR: r * 0.8 });
     }
     function addWall(x, y, w, d) {
       const h = R(50, 90);
@@ -485,6 +485,11 @@ import(threeSource).then((THREE) => {
     return { d: s.d, nx: s.nx, ny: s.ny, nz: 0 };
   }
   const near = (o, x, y, pad) => Math.abs(o.x - x) < o.reach + pad && Math.abs(o.y - y) < o.reach + pad;
+  // Big enough blobs (with `flow` set) ooze through small rocks, crystals and mushroom stems
+  // instead of bumping into them. `flowR` is the thin part the goo wraps around; walls and
+  // boulders have none, or are too wide, so they stay solid.
+  const FLOW_MIN_R = 40, FLOW_RATIO = 0.55;
+  const flowsThrough = (b, o) => b.flow && o.flowR > 0 && b.r >= FLOW_MIN_R && o.flowR < b.r * FLOW_RATIO;
   // Is something at height z (with radius pad) blocked by an obstacle?
   const insideObstacle = (x, y, pad, z = 0) =>
     obstaclesNear(x, y, pad).some((o) => o.h > z - pad && obstacleSurface(o, x, y).d < pad);
@@ -688,7 +693,7 @@ uniform float uPhase;`)
     for (const o of obstaclesNear(b.x, b.y, b.r * 1.5)) {
       if (ns >= MAX_SOLIDS || o.h < b.z - b.r * 1.2) continue;
       if (obstacleSurface(o, b.x, b.y).d > b.r * 1.5) continue;
-      if (o.kind === "circle") u.uSolidA.value[ns].set(o.x, o.y, 0, 0), u.uSolidB.value[ns].set(o.r, o.h, 0, 0);
+      if (o.kind === "circle") u.uSolidA.value[ns].set(o.x, o.y, 0, 0), u.uSolidB.value[ns].set(flowsThrough(b, o) ? o.flowR : o.r, o.h, 0, 0);
       else u.uSolidA.value[ns].set(o.x, o.y, o.hw, o.hh), u.uSolidB.value[ns].set(0, o.h, 0, 0);
       ns++;
     }
@@ -761,6 +766,7 @@ uniform float uPhase;`)
         addContact(b, 0, 1, 0, 0, Math.min(pen, b.r * 0.6));
       }
       for (const o of obstaclesNear(b.x, b.y, b.r)) {
+        if (flowsThrough(b, o)) continue;
         const s = obstacleSurface3(o, b.x, b.y, b.z);
         if (s.d >= b.r) continue;
         // Mushroom caps are trampolines.
@@ -999,7 +1005,7 @@ uniform float uPhase;`)
       magnet: 90, juiceMult: 1, regen: 0, aura: 0, splash: 0, vamp: 0, jump: 560, stompMult: 1,
       bounces: 0, homing: 0, crit: 0, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
       cdMult: 1, cd: { dash: 0, pound: 0, nova: 0, puddle: 0 }, dash: null, pound: null, trailTimer: 0, orbs: [], rareT: { lightning: 1, meteor: 1, frost: 1, blackhole: 1 },
-      juice: 0, totalJuice: 0, size: 18, level: 1, xpNeeded: 10, invuln: 0, upgrades: {},
+      juice: 0, totalJuice: 0, size: 18, level: 1, xpNeeded: 10, invuln: 0, upgrades: {}, flow: true,
     });
   }
 
