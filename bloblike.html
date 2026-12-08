@@ -896,8 +896,7 @@ uniform float uPhase;`)
         const wa = b.m / (a.m + b.m), wb = 1 - wa; // lighter blob gets pushed (and squished) more
         const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny + (a.vz - b.vz) * nz;
         if (onTouch) onTouch(a, b, nz, nx, ny, vn);
-        // Softer bodies (the player) let blobs sink in further so both sides visibly squish.
-        let imp = (PHYS.contactK * Math.min(a.soft || 1, b.soft || 1) * pen / rmin) * h;
+        let imp = (PHYS.contactK * pen / rmin) * h;
         if (vn < 0) imp -= vn * Math.min(1, PHYS.contactDamp * h);
         a.vx += nx * imp * wa; a.vy += ny * imp * wa; a.vz += nz * imp * wa;
         b.vx -= nx * imp * wb; b.vy -= ny * imp * wb; b.vz -= nz * imp * wb;
@@ -1128,7 +1127,7 @@ uniform float uPhase;`)
 
   function newPlayer() {
     return Object.assign(newBody(CX, CY, 18), {
-      baseR: 18, soft: 0.3, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
+      baseR: 18, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
       fireDelay: 0.45, fireTimer: 0, dmg: 10, dmgMult: 1, shots: 1, pierce: 0,
       magnet: 90, juiceMult: 1, dmgTaken: 1, regen: 0, aura: 0, splash: 0, vamp: 0.5, jump: 560, stompMult: 1,
       bounces: 0, homing: 0, crit: 0, luck: 1, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
