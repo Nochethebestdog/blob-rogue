@@ -232,7 +232,14 @@ import(threeSource).then((THREE) => {
     const x0 = cx * CHUNK, y0 = cy * CHUNK;
     const obs = [], placed = [], raw = {};
     let parts = [];
-    const addObs = (o) => { o.parts = parts; o.cx = cx; o.cy = cy; o.id = `${cx},${cy},${obs.length}`; parts = []; obs.push(o); };
+    const addObs = (o) => {
+      o.parts = parts; o.cx = cx; o.cy = cy; o.id = `${cx},${cy},${obs.length}`; parts = [];
+      o.h = Math.max(...o.solid.map((p) => p.top));
+      o.reach = Math.max(...o.solid.map((p) => Math.max(o.x - p.x0, p.x1 - o.x, o.y - p.y0, p.y1 - o.y))) + 1;
+      obs.push(o);
+    };
+    // Hitbox matching the piece just placed with put(): the real faces of its (convex) mesh.
+    const hullHere = (layer) => hullFromGeo(LAYERS[layer].geo, dummy.matrix);
 
     const put = (layer, color, px, py, pz, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
       dummy.position.set(px, py, pz);
@@ -259,31 +266,34 @@ import(threeSource).then((THREE) => {
     function addRock(x, y, r) {
       const sy = R(0.55, 0.9);
       put("rock", rockColors[Math.floor(R(0, 3))], x, r * 0.25, y, r, r * sy, r, R(0, 0.4), R(0, 6), R(0, 0.4));
-      addObs({ kind: "circle", x, y, r: r * 0.92, reach: r, h: r * (0.25 + sy) * 0.92, flowR: r * 0.92 });
+      addObs({ x, y, solid: [hullHere("rock")], shR: r * 0.7, flowR: r * 0.92 });
     }
     function addMushroom(x, y, capR) {
       const stemH = capR * 0.9, capY = stemH * 0.92;
       put("stem", "#ffffff", x, stemH / 2, y, capR, stemH, capR);
+      const stem = hullHere("stem");
       put("cap", ["#e74c3c", "#9b59b6", "#e67e22"][Math.floor(R(0, 3))], x, capY, y, capR, capR * 0.6, capR);
       for (let i = 0; i < 6; i++) {
         const a = R(0, Math.PI * 2), t = R(0.3, 1.1), s = capR * 0.1;
         put("dot", "#ffffff", x + Math.sin(t) * Math.cos(a) * capR * 0.97, capY + Math.cos(t) * capR * 0.58, y + Math.sin(t) * Math.sin(a) * capR * 0.97, s, s, s);
       }
-      addObs({ kind: "circle", x, y, r: capR * 0.85, reach: capR, h: capY + capR * 0.55, bouncy: true, flowR: capR * 0.3 });
+      const cap = { type: "dome", x, y, cz: capY, rx: capR, rz: capR * 0.6, top: capY + capR * 0.6, bouncy: true,
+        x0: x - capR, x1: x + capR, y0: y - capR, y1: y + capR };
+      addObs({ x, y, solid: [stem, cap], bouncy: true, shR: capR * 0.27, flowR: capR * 0.3 });
     }
     function addCrystal(x, y, r) {
-      let top = 0;
+      const solid = [];
       for (let i = 0; i < 4; i++) {
         const h = r * R(1.2, 2.6), w = r * R(0.25, 0.4);
-        top = Math.max(top, h - 4);
         put("crystal", "#7fe7ff", x + R(-r, r) * 0.4, h / 2 - 4, y + R(-r, r) * 0.4, w, h, w, R(-0.35, 0.35), R(0, 6), R(-0.35, 0.35));
+        solid.push(hullHere("crystal"));
       }
-      addObs({ kind: "circle", x, y, r: r * 0.8, reach: r, h: top * 0.85, flowR: r * 0.8 });
+      addObs({ x, y, solid, shR: r * 0.6, flowR: r * 0.8 });
     }
     function addWall(x, y, w, d) {
       const h = R(50, 90);
       put("wall", "#ffffff", x, h / 2, y, w, h, d);
-      addObs({ kind: "box", x, y, hw: w / 2, hh: d / 2, reach: Math.max(w, d) / 2, h });
+      addObs({ x, y, solid: [hullHere("wall")], hw: w / 2, hh: d / 2 });
     }
 
     for (let i = count(biome.boulders); i--;) { const r = R(120, 200); tryPlace(r, (x, y) => addRock(x, y, r)); }
@@ -368,29 +378,89 @@ import(threeSource).then((THREE) => {
     return nearBuf;
   }
 
-  // Distance from (x, y) to an obstacle's footprint edge plus the outward normal at the closest point.
-  function obstacleSurface(o, x, y) {
-    if (o.kind === "circle") {
-      const dx = x - o.x, dy = y - o.y, L = Math.hypot(dx, dy) || 1e-6;
-      return { d: L - o.r, nx: dx / L, ny: dy / L };
+  // ---------- Obstacle hitboxes ----------
+  // Every obstacle is made of solid parts that match what you see: convex hulls built from the
+  // actual meshes (angled rock faces, tapered stems, crystal spikes, walls) and domes for mushroom caps.
+  // Coordinates are game space: (x, y) on the ground, z up.
+  const hv = new THREE.Vector3();
+  function hullFromGeo(geo, matrix) {
+    const pos = geo.attributes.position, pts = [];
+    for (let i = 0; i < pos.count; i++) { hv.fromBufferAttribute(pos, i).applyMatrix4(matrix); pts.push([hv.x, hv.z, hv.y]); }
+    const c = [0, 0, 0];
+    for (const p of pts) { c[0] += p[0] / pts.length; c[1] += p[1] / pts.length; c[2] += p[2] / pts.length; }
+    const planes = [], idx = geo.index ? geo.index.array : pts.map((_, i) => i);
+    const addPlane = (nx, ny, nz, d) => {
+      for (let i = 0; i < planes.length; i += 4) if (planes[i] * nx + planes[i + 1] * ny + planes[i + 2] * nz > 0.9995) return;
+      planes.push(nx, ny, nz, d);
+    };
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = pts[idx[t]], b = pts[idx[t + 1]], q = pts[idx[t + 2]];
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = q[0] - a[0], vy = q[1] - a[1], vz = q[2] - a[2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const L = Math.hypot(nx, ny, nz);
+      if (L < 1e-6) continue;
+      nx /= L; ny /= L; nz /= L;
+      let d = nx * a[0] + ny * a[1] + nz * a[2];
+      if (nx * c[0] + ny * c[1] + nz * c[2] > d) { nx = -nx; ny = -ny; nz = -nz; d = -d; }
+      addPlane(nx, ny, nz, d);
     }
-    const cx = clamp(x, o.x - o.hw, o.x + o.hw), cy = clamp(y, o.y - o.hh, o.y + o.hh);
-    const dx = x - cx, dy = y - cy, L = Math.hypot(dx, dy);
-    if (L > 0) return { d: L, nx: dx / L, ny: dy / L };
-    const px = o.hw - Math.abs(x - o.x), py = o.hh - Math.abs(y - o.y);
-    return px < py ? { d: -px, nx: Math.sign(x - o.x) || 1, ny: 0 } : { d: -py, nx: 0, ny: Math.sign(y - o.y) || 1 };
+    const lo = [0, 1, 2].map((k) => Math.min(...pts.map((p) => p[k]))), hi = [0, 1, 2].map((k) => Math.max(...pts.map((p) => p[k])));
+    // Bounding-box planes keep the hitbox from poking out past sharp tips and corners.
+    planes.push(1, 0, 0, hi[0], -1, 0, 0, -lo[0], 0, 1, 0, hi[1], 0, -1, 0, -lo[1], 0, 0, 1, hi[2], 0, 0, -1, -lo[2]);
+    return { type: "hull", planes, top: hi[2], x0: lo[0], x1: hi[0], y0: lo[1], y1: hi[1] };
   }
-  // Same, but in 3D against the whole solid (sides and flat top), for a point at height z.
-  function obstacleSurface3(o, x, y, z) {
-    const s = obstacleSurface(o, x, y);
-    const above = z - o.h;
-    if (above > 0) {
-      if (s.d <= 0) return { d: above, nx: 0, ny: 0, nz: 1 };
-      const L = Math.hypot(s.d, above);
-      return { d: L, nx: (s.nx * s.d) / L, ny: (s.ny * s.d) / L, nz: above / L };
+
+  // Signed distance from a point to one solid part, plus the outward surface normal there.
+  function partSurface(p, x, y, z) {
+    if (p.type === "hull") {
+      const P = p.planes;
+      let best = -Infinity, bi = 0;
+      for (let i = 0; i < P.length; i += 4) {
+        const v = P[i] * x + P[i + 1] * y + P[i + 2] * z - P[i + 3];
+        if (v > best) { best = v; bi = i; }
+      }
+      return { d: best, nx: P[bi], ny: P[bi + 1], nz: P[bi + 2] };
     }
-    if (s.d < 0 && -above < -s.d) return { d: above, nx: 0, ny: 0, nz: 1 };
-    return { d: s.d, nx: s.nx, ny: s.ny, nz: 0 };
+    // Dome: the top half of a squashed sphere with a flat underside.
+    const dx = x - p.x, dy = y - p.y, dz = z - p.cz, L = Math.hypot(dx, dy) || 1e-6;
+    const below = -dz;
+    if (below > 0 && L > p.rx) {
+      const dr = L - p.rx, D = Math.hypot(dr, below);
+      return { d: D, nx: (dx / L) * dr / D, ny: (dy / L) * dr / D, nz: -below / D };
+    }
+    const rx2 = p.rx * p.rx, rz2 = p.rz * p.rz;
+    const k0 = Math.hypot(L / p.rx, dz / p.rz), gx = dx / rx2, gy = dy / rx2, gz = dz / rz2, k1 = Math.hypot(gx, gy, gz) || 1e-6;
+    const e = (k0 * (k0 - 1)) / k1;
+    if (below > e) return { d: below, nx: 0, ny: 0, nz: -1 };
+    return { d: e, nx: gx / k1, ny: gy / k1, nz: gz / k1 };
+  }
+  // Height of a part's top surface straight above (x, y), or -Infinity if (x, y) isn't under it.
+  function partTop(p, x, y) {
+    if (p.type === "hull") {
+      const P = p.planes;
+      let hiZ = Infinity, loZ = -Infinity;
+      for (let i = 0; i < P.length; i += 4) {
+        const nz = P[i + 2], r = P[i + 3] - P[i] * x - P[i + 1] * y;
+        if (nz > 1e-4) hiZ = Math.min(hiZ, r / nz);
+        else if (nz < -1e-4) loZ = Math.max(loZ, r / nz);
+        else if (r < 0) return -Infinity;
+      }
+      return hiZ > loZ ? hiZ : -Infinity;
+    }
+    const q = Math.hypot(x - p.x, y - p.y) / p.rx;
+    return q < 1 ? p.cz + p.rz * Math.sqrt(1 - q * q) : -Infinity;
+  }
+  // Closest part of an obstacle to a 3D point.
+  function obstacleSurface3(o, x, y, z) {
+    let best = null;
+    for (const p of o.solid) { const s = partSurface(p, x, y, z); if (!best || s.d < best.d) best = s; }
+    return best;
+  }
+  // Same, but only the sideways direction (for steering and bouncing goo off things).
+  function sideSurface(o, x, y, z, vx = 1, vy = 0) {
+    const s = obstacleSurface3(o, x, y, z), L = Math.hypot(s.nx, s.ny);
+    if (L < 0.2) { const v = Math.hypot(vx, vy) || 1; return { d: s.d, nx: -vx / v, ny: -vy / v }; }
+    return { d: s.d, nx: s.nx / L, ny: s.ny / L };
   }
   const near = (o, x, y, pad) => Math.abs(o.x - x) < o.reach + pad && Math.abs(o.y - y) < o.reach + pad;
   // Big enough blobs (with `flow` set) ooze through small rocks, crystals and mushroom stems
@@ -402,18 +472,18 @@ import(threeSource).then((THREE) => {
   const flowsThrough = (b, o) => b.flow && o.flowR > 0 && b.r >= FLOW_MIN_R && o.flowR < b.r * FLOW_RATIO && !onCapTop(b, o);
   // Is something at height z (with radius pad) blocked by an obstacle?
   const insideObstacle = (x, y, pad, z = 0) =>
-    obstaclesNear(x, y, pad).some((o) => o.h > z - pad && obstacleSurface(o, x, y).d < pad);
+    obstaclesNear(x, y, pad).some((o) => o.h > z - pad && obstacleSurface3(o, x, y, z).d < pad);
   // Height of the top of whatever is under (x, y) (0 for open ground).
   function groundHeight(x, y) {
     let top = 0;
-    for (const o of obstaclesNear(x, y, 0)) if (o.h > top && obstacleSurface(o, x, y).d < 0) top = o.h;
+    for (const o of obstaclesNear(x, y, 0)) for (const p of o.solid) top = Math.max(top, partTop(p, x, y));
     return top;
   }
   // Surface a projectile is touching, or null. Projectiles fly over anything lower than them.
   function bulletWall(b) {
     for (const o of obstaclesNear(b.x, b.y, b.r)) {
       if (o.h < b.h - b.r) continue;
-      const s = obstacleSurface(o, b.x, b.y);
+      const s = sideSurface(o, b.x, b.y, b.h, b.vx, b.vy);
       if (s.d < b.r) return s;
     }
     return null;
@@ -603,8 +673,8 @@ uniform float uPhase;`)
     let ns = 0;
     for (const o of obstaclesNear(b.x, b.y, b.r * 1.5)) {
       if (ns >= MAX_SOLIDS || o.h < b.z - b.r * 1.2) continue;
-      if (obstacleSurface(o, b.x, b.y).d > b.r * 1.5) continue;
-      if (o.kind === "circle") u.uSolidA.value[ns].set(o.x, o.y, 0, 0), u.uSolidB.value[ns].set(flowsThrough(b, o) ? o.flowR : o.r, o.h, 0, 0);
+      if (obstacleSurface3(o, b.x, b.y, b.z).d > b.r * 1.5) continue;
+      if (!o.hw) u.uSolidA.value[ns].set(o.x, o.y, 0, 0), u.uSolidB.value[ns].set(flowsThrough(b, o) ? o.flowR : o.shR, o.h, 0, 0);
       else u.uSolidA.value[ns].set(o.x, o.y, o.hw, o.hh), u.uSolidB.value[ns].set(0, o.h, 0, 0);
       ns++;
     }
@@ -678,18 +748,20 @@ uniform float uPhase;`)
       }
       for (const o of obstaclesNear(b.x, b.y, b.r)) {
         if (flowsThrough(b, o)) continue;
-        const s = obstacleSurface3(o, b.x, b.y, b.z);
-        if (s.d >= b.r) continue;
-        // Mushroom caps are trampolines.
-        if (o.bouncy && s.nz > 0.7 && b.vz < -150) b.vz = Math.max(820, -b.vz * 0.9);
-        // Step-up: pushing into something low enough (compared to your size) lifts you on top of it.
-        if (s.nz < 0.5) {
-          const step = o.h - (b.z - b.r);
-          if (step > 0 && step < b.r * CLIMB && b.desX * s.nx + b.desY * s.ny < 0) {
-            b.vz = Math.max(b.vz, Math.sqrt(2 * PHYS.gravity * (step + b.r * 0.15)));
+        for (const part of o.solid) {
+          const s = partSurface(part, b.x, b.y, b.z);
+          if (s.d >= b.r) continue;
+          // Mushroom caps are trampolines.
+          if (part.bouncy && s.nz > 0.7 && b.vz < -150) b.vz = Math.max(820, -b.vz * 0.9);
+          // Step-up: pushing into something low enough (compared to your size) lifts you on top of it.
+          if (s.nz < 0.5 && s.nz > -0.3) {
+            const step = o.h - (b.z - b.r);
+            if (step > 0 && step < b.r * CLIMB && b.desX * s.nx + b.desY * s.ny < 0) {
+              b.vz = Math.max(b.vz, Math.sqrt(2 * PHYS.gravity * (step + b.r * 0.15)));
+            }
           }
+          pushFromSurface(b, s.nx, s.ny, s.nz, s.d, h);
         }
-        pushFromSurface(b, s.nx, s.ny, s.nz, s.d, h);
       }
       const k = Math.min(1, (b.grounded ? b.accel : b.accel * 0.25) * h);
       b.vx += (b.desX - b.vx) * k;
@@ -1009,7 +1081,7 @@ uniform float uPhase;`)
     let sx = dx, sy = dy;
     for (const o of obstaclesNear(b.x, b.y, b.r + 80)) {
       if (o.h - (b.z - b.r) < b.r * CLIMB * 0.8) continue; // small enough to climb over
-      const s = obstacleSurface(o, b.x, b.y);
+      const s = sideSurface(o, b.x, b.y, b.z, dx, dy);
       const gap = s.d - b.r;
       const toward = -(s.nx * dx + s.ny * dy);
       if (gap > 80 || toward <= 0) continue;
@@ -1379,27 +1451,32 @@ uniform float uPhase;`)
       }
       if (A.t > 0.9) { e.attack = null; e.atkTimer = rand(3.5, 5); }
     } else {
-      // Inhale: pull the player in, then spit a fan of goo.
-      const range = 520;
-      if (A.t < 1.8) {
-        if (Math.random() < dt * 30) {
-          const a = rand(0, Math.PI * 2), r = rand(e.r + 60, range);
-          state.particles.push({ x: e.x + Math.cos(a) * r, y: e.y + Math.sin(a) * r, h: rand(5, 60), vx: -Math.cos(a) * 500, vy: -Math.sin(a) * 500, vh: 250, r: 4, life: 0.5, color: "#ffb3e6" });
-        }
-        if (d < range && d > e.r) {
-          const pull = 260 * (1 - d / range) + 90;
-          player.vx -= (dx / d) * pull * dt * 6; player.vy -= (dy / d) * pull * dt * 6;
-        }
-      } else if (A.n === 0) {
-        const base = Math.atan2(dy, dx), n = 7;
-        for (let i = 0; i < n; i++) {
-          const a = base + (i - (n - 1) / 2) * 0.16;
-          state.enemyBullets.push({ x: e.x + Math.cos(a) * e.r, y: e.y + Math.sin(a) * e.r, vx: Math.cos(a) * 330, vy: Math.sin(a) * 330, r: 10, dmg: e.dmg * 0.5, life: 3, h: Math.max(14, e.z) });
-        }
-        splat(e.x, e.y, e.z, e.color, 14);
+      // Belly flop: crouch, leap at where you're standing, and slam down with a burst of goo.
+      const R = e.r + 110, fly = 1.0;
+      if (A.n === 0 && A.t > 0.5) {
+        A.tx = player.x + player.vx * 0.3; A.ty = player.y + player.vy * 0.3;
+        e.vx = (A.tx - e.x) / fly; e.vy = (A.ty - e.y) / fly; e.vz = (PHYS.gravity * fly) / 2;
+        state.rings.push({ x: A.tx, y: A.ty, r: R, maxR: R, life: fly, maxLife: fly, color: "#ff1fb4", fixed: true });
+        splat(e.x, e.y, 5, e.color, 10);
         A.n = 1;
+      } else if (A.n === 1) {
+        e.desX = e.vx; e.desY = e.vy;
+        if (A.t > 0.5 + fly * 0.6 && e.grounded) {
+          const px = player.x - e.x, py = player.y - e.y, pd = Math.hypot(px, py) || 1;
+          state.rings.push({ x: e.x, y: e.y, r: 10, maxR: R, life: 0.4, maxLife: 0.4, color: "#ff1fb4" });
+          state.shake = Math.max(state.shake, 10);
+          splat(e.x, e.y, 5, e.color, 20);
+          if (pd < R + player.r && player.z - player.r < 25 && hurtPlayer(e.dmg)) {
+            player.vx += (px / pd) * 450; player.vy += (py / pd) * 450; player.vz += 280;
+          }
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2;
+            state.enemyBullets.push({ x: e.x + Math.cos(a) * e.r, y: e.y + Math.sin(a) * e.r, vx: Math.cos(a) * 260, vy: Math.sin(a) * 260, r: 10, dmg: e.dmg * 0.4, life: 2.5, h: 14 });
+          }
+          A.n = 2;
+        }
       }
-      if (A.t > 2.3) { e.attack = null; e.atkTimer = rand(5, 7); }
+      if (A.n === 2 || A.t > 4) { e.attack = null; e.atkTimer = rand(4, 6); }
     }
   }
 
@@ -1651,7 +1728,7 @@ uniform float uPhase;`)
     // With Acid Skin, anything you're big enough to ooze through melts away.
     if (player.aura > 0) {
       for (const o of [...obstaclesNear(player.x, player.y, player.r)]) {
-        if (!flowsThrough(player, o) || player.z - player.r > o.h || obstacleSurface(o, player.x, player.y).d > player.r * 0.5) continue;
+        if (!flowsThrough(player, o) || player.z - player.r > o.h || obstacleSurface3(o, player.x, player.y, player.z).d > player.r * 0.5) continue;
         o.melt = (o.melt || 0) + dt * (1 + player.aura / 20);
         if (Math.random() < dt * 20) splat(o.x + rand(-o.reach, o.reach) * 0.5, o.y + rand(-o.reach, o.reach) * 0.5, rand(0, o.h), "#b6ff3d", 2);
         if (o.melt >= 0.8) { splat(o.x, o.y, o.h * 0.5, "#b6ff3d", 20); dissolveObstacle(o); }

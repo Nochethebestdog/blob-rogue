@@ -34,7 +34,7 @@ python3 build.py
   - 🔵 **Splitter**: splits into two smaller blobs when popped
   - 🟠 **Brute**: big, slow, tanky, and drops lots of juice
   - 🔷 **Bomber** (wave 8+): lobs goo bombs where you're standing (blue circles show where). They leave a burning puddle that hurts and slows you.
-  - 🩷 **Gulper** (wave 11+): the biggest regular blob. It sucks you in toward it, then belches a fan of goo at you.
+  - 🩷 **Gulper** (wave 11+): the biggest regular blob. It belly-flops: it leaps at where you're standing (a pink ring shows where it'll land), slams down and bursts goo in every direction. Jump or get out of the ring.
   - 👑 **Boss** (every 5th wave): a giant blob with a big health bar that drops a huge pile of juice. Every boss is one tier tougher than the last and unlocks a new attack. All its attacks get bigger, faster and more frequent, and it gets angry (attacks even faster) below half HP.
     - **Ground Slam** (all bosses): a red shockwave when it lands from a hop. Jump over it or get out of the way.
     - **Goo Spray** (tier 1+): rings of goo shoot outward. Slip through the gaps.
@@ -64,7 +64,7 @@ python3 build.py
 - **Damage numbers:** a "-x" floats up and fades above any blob that takes damage (red for you). Getting hit again before it fades adds to the number and sends it back down to the start.
 - **Squishy physics:** every blob, including you, is a soft body. Blobs sag and spread out where they sit on the ground with a rounded, bead-like edge, stretch tall in the air, jiggle when they land, squash into each other and splat against walls and rocks. Enemies drop in from the sky and bounce on landing.
 - **Endless map:** the world has no edges. It is procedurally generated in chunks as you roam and is different every run. It has four biomes: Meadow, Rocky, Grove (giant mushrooms) and Crystal. The HUD shows which one you're in. Far-away chunks, enemies and juice are cleaned up so it stays smooth.
-- **Grow to climb:** rocks, walls and boulders block small blobs. Once you're big enough, you roll up and over them and can stand on top. Goo flies over low rocks, and mushroom caps are bouncy. Your goo flows and squeezes around obstacles and drapes over them like real slime. Once you're big enough (around size 40), you ooze right through small rocks, crystals and mushroom stems, and your body flows around them. Mushroom caps stay solid from above, so you can always bounce on them. Walls and big boulders always stay solid.
+- **Grow to climb:** rocks, walls and boulders block small blobs. Once you're big enough, you roll up and over them and can stand on top. Goo flies over low rocks, and mushroom caps are bouncy. Your goo flows and squeezes around obstacles and drapes over them like real slime. Once you're big enough (around size 40), you ooze right through small rocks, crystals and mushroom stems, and your body flows around them. Mushroom caps stay solid from above, so you can always bounce on them. Walls and big boulders always stay solid. Hitboxes match what you see: rocks have their real angled faces, crystals are their actual spikes, and mushrooms are a thin stem under a dome cap, so small blobs can hide under big caps.
 - **Camera:** a 45° view that follows you. Spin it with the arrow keys; it zooms out as you grow.
 - **Permadeath:** when you pop, the run is over.
 
