@@ -1438,7 +1438,7 @@ uniform float uPhase;`)
   // Below half HP a boss gets angry and attacks even more often.
   const BOSS_ATTACKS = [
     { id: "spray", tier: 1 },  // rings of goo flying outward, with gaps to slip through
-    { id: "charge", tier: 2 }, // flashes, then rams straight at you
+    { id: "charge", tier: 2 }, // winds up, then rams straight at you
     { id: "rain", tier: 3 },   // goo globs fall where you're standing (red circles show where)
     { id: "spiral", tier: 4 }, // a spinning stream of goo
     { id: "summon", tier: 5 }, // calls in a pack of minions
@@ -1802,7 +1802,7 @@ uniform float uPhase;`)
       if (e.stompLock && dist3(e, player) > e.r + player.r + 10) e.stompLock = false;
       if (e.stompHit && !e.stompLock) {
         e.stompLock = true;
-        damageEnemy(e, 25 * player.dmgMult * player.stompMult * (player.r / player.baseR) * Math.min(2, e.stompHit / 400));
+        damageEnemy(e, 12 * player.dmgMult * player.stompMult * Math.sqrt(player.r / player.baseR) * Math.min(1.5, e.stompHit / 500));
         splat(e.x, e.y, e.z + e.r * 0.5, e.color, 10);
         state.shake = Math.max(state.shake, 6);
       } else if (!e.stompHit && e.touchPlayer && !e.dead && hurtPlayer(e.dmg)) {
@@ -2038,8 +2038,7 @@ uniform float uPhase;`)
 
       for (const e of state.enemies) {
         poseBlob(e, e.mesh, e.face, dt);
-        if (e.flash > 0) e.mesh.mat.emissive.set("#ffffff");
-        else if (e.slowT > 0) e.mesh.mat.emissive.set("#1d5a2c");
+        if (e.slowT > 0) e.mesh.mat.emissive.set("#1d5a2c");
         else e.mesh.mat.emissive.set(e.color).multiplyScalar(0.25);
         const show = e.boss || e.hp < e.maxHp;
         const { bg, fg } = e.hpBar;

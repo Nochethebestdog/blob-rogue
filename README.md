@@ -38,7 +38,7 @@ python3 build.py
   - 👑 **Boss** (every 5th wave): a giant blob with a big health bar that drops a huge pile of juice. Every boss is one tier tougher than the last and unlocks a new attack. All its attacks get bigger, faster and more frequent, and it gets angry (attacks even faster) below half HP.
     - **Ground Slam** (all bosses): a red shockwave when it lands from a hop. Jump over it or get out of the way.
     - **Goo Spray** (tier 1+): rings of goo shoot outward. Slip through the gaps.
-    - **Charge** (tier 2+): it flashes white, then rams straight at you.
+    - **Charge** (tier 2+): it winds up for a moment, then rams straight at you.
     - **Goo Rain** (tier 3+): globs fall from the sky. Red circles show where they'll land. From tier 3 its slams also spray goo.
     - **Spiral** (tier 4+): a spinning stream of goo.
     - 💜 **Final Boss** (wave 25): a purple boss with every attack, a triple-armed spiral and two more:
