@@ -33,6 +33,8 @@ python3 build.py
   - 🟣 **Spitter**: keeps its distance and shoots goo
   - 🔵 **Splitter**: splits into two smaller blobs when popped
   - 🟠 **Brute**: big, slow, tanky, and drops lots of juice
+  - 🟢 **Bomber** (wave 8+): lobs goo bombs where you're standing (green circles show where). They leave a burning puddle that hurts and slows you.
+  - 🩷 **Gulper** (wave 11+): the biggest regular blob. It sucks you in toward it, then belches a fan of goo at you.
   - 👑 **Boss** (every 5th wave): a giant blob with a big health bar that drops a huge pile of juice. Every boss is one tier tougher than the last and unlocks a new attack. All its attacks get bigger, faster and more frequent, and it gets angry (attacks even faster) below half HP.
     - **Ground Slam** (all bosses): a red shockwave when it lands from a hop. Jump over it or get out of the way.
     - **Goo Spray** (tier 1+): rings of goo shoot outward. Slip through the gaps.
@@ -42,7 +44,7 @@ python3 build.py
     - 💜 **Final Boss** (wave 25): a purple boss with every attack, a triple-armed spiral and two more:
       - **Summon**: calls in a pack of minions.
       - **Quake**: three growing slams in a row. Time your jumps!
-    - After wave 25 the Final Boss keeps coming back every 5 waves with no new attacks, just more health (+50% each time) and damage (+25% each time).
+    - After wave 25, a red boss keeps coming back every 5 waves with all the Final Boss's attacks, plus more health (+50% each time) and damage (+25% each time).
   - Tougher blobs drop more juice, and every blob drops more juice in later waves.
 - **Healing:** you start out healing 0.5 HP per juice drop you absorb; each Slurp Heal level adds another +0.5.
 - **Mutation icons & pause:** every mutation has an icon on its level-up card, and the ones you own show in the bottom left with their level. Click the ⏸ button in the top right (or press P) to pause, then hover an icon to see what it does.

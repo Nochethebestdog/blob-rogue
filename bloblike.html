@@ -1091,15 +1091,19 @@ uniform float uPhase;`)
 
   // ---------- Enemy types ----------
   const ENEMIES = {
-    slime:    { color: "#ff6b6b", r: 16, hp: 20, speed: 95,  dmg: 10, juice: 3,  minWave: 1, hop: { every: [0.7, 1.2], power: 380 } },
-    zippy:    { color: "#ffd93d", r: 11, hp: 10, speed: 170, dmg: 6,  juice: 2,  minWave: 2, accel: 10, sag: 0.76 },
-    spitter:  { color: "#b07dff", r: 18, hp: 30, speed: 60,  dmg: 8,  juice: 7,  minWave: 3, ranged: true },
-    splitter: { color: "#4dd2ff", r: 24, hp: 50, speed: 70,  dmg: 12, juice: 9,  minWave: 4, splits: true, hop: { every: [1, 1.6], power: 330 } },
-    brute:    { color: "#ff8c42", r: 40, hp: 180, speed: 45, dmg: 25, juice: 30, minWave: 6, hop: { every: [2, 3], power: 420 }, sag: 0.56 },
+    slime:    { color: "#ff2e4d", r: 16, hp: 20, speed: 95,  dmg: 10, juice: 3,  minWave: 1, hop: { every: [0.7, 1.2], power: 380 } },
+    zippy:    { color: "#ffe100", r: 11, hp: 10, speed: 170, dmg: 6,  juice: 2,  minWave: 2, accel: 10, sag: 0.76 },
+    spitter:  { color: "#a33bff", r: 18, hp: 30, speed: 60,  dmg: 8,  juice: 7,  minWave: 3, ranged: true },
+    splitter: { color: "#00c8ff", r: 24, hp: 50, speed: 70,  dmg: 12, juice: 9,  minWave: 4, splits: true, hop: { every: [1, 1.6], power: 330 } },
+    brute:    { color: "#ff7a00", r: 40, hp: 180, speed: 45, dmg: 25, juice: 30, minWave: 6, hop: { every: [2, 3], power: 420 }, sag: 0.56 },
+    // Lobs goo bombs that land where you are and leave a burning, sticky puddle.
+    bomber:   { color: "#00e676", r: 50, hp: 260, speed: 40, dmg: 18, juice: 45, minWave: 8, bomber: true, sag: 0.56 },
+    // Sucks you in toward its mouth, then belches a fan of goo at you.
+    gulper:   { color: "#ff1fb4", r: 62, hp: 380, speed: 35, dmg: 30, juice: 65, minWave: 11, gulper: true, hop: { every: [2.5, 3.5], power: 380 }, sag: 0.55 },
     // Shows up on its own every BOSS_EVERY waves (never from normal spawns).
-    boss:     { color: "#d7263d", r: 75, hp: 200, speed: 70, dmg: 30, juice: 100, minWave: Infinity, boss: true, hop: { every: [2.2, 3.2], power: 700 }, sag: 0.55 },
+    boss:     { color: "#ff1a1a", r: 75, hp: 200, speed: 70, dmg: 30, juice: 100, minWave: Infinity, boss: true, hop: { every: [2.2, 3.2], power: 700 }, sag: 0.55 },
   };
-  ENEMIES.finalBoss = { ...ENEMIES.boss, color: "#6a2c9e" };
+  ENEMIES.finalBoss = { ...ENEMIES.boss, color: "#8a1cff" };
   const BOSS_EVERY = 5;
   // Wave 25's boss is the final boss: it has every attack. Bosses after it only get more health and damage.
   const FINAL_TIER = 5;
@@ -1154,7 +1158,7 @@ uniform float uPhase;`)
     const e = Object.assign(newBody(x, y, r), {
       type, hp, maxHp: hp, speed: t.speed * rand(0.9, 1.1), accel: t.accel || 6,
       dmg: t.dmg * (1 + (state.wave - 1) * 0.08), juice: t.juice * scale * (1 + (state.wave - 1) * 0.15), color: t.color, boss: t.boss,
-      ranged: t.ranged, splits: t.splits && scale >= 1, hop: t.hop, hopTimer: rand(0.3, 1.2),
+      ranged: t.ranged, bomber: t.bomber, gulper: t.gulper, atkTimer: rand(2, 4), splits: t.splits && scale >= 1, hop: t.hop, hopTimer: rand(0.3, 1.2),
       shootTimer: rand(1, 3), flash: 0, face: 0, slowT: 0, slowAmt: 0, orbCd: 0, sag: t.sag,
       mesh: makeBlob(t.color), hpBar: makeHpBar(),
     });
@@ -1170,7 +1174,7 @@ uniform float uPhase;`)
 
   function pickEnemyType() {
     const avail = Object.keys(ENEMIES).filter((k) => ENEMIES[k].minWave <= state.wave);
-    const weights = avail.map((k) => (k === "slime" ? 4 : k === "brute" ? 0.6 : 1.5));
+    const weights = avail.map((k) => (k === "slime" ? 4 : k === "brute" ? 0.6 : k === "bomber" ? 0.4 : k === "gulper" ? 0.3 : 1.5));
     let r = rand(0, weights.reduce((a, b) => a + b, 0));
     for (let i = 0; i < avail.length; i++) { if ((r -= weights[i]) <= 0) return avail[i]; }
     return "slime";
@@ -1353,7 +1357,6 @@ uniform float uPhase;`)
 
   function damageEnemy(e, amount) {
     e.hp -= amount;
-    e.flash = 0.1;
     if (e.hp <= 0 && !e.dead) killEnemy(e);
   }
 
@@ -1502,6 +1505,55 @@ uniform float uPhase;`)
     }
   }
 
+  function bigEnemyAttack(e, dt, dx, dy, d) {
+    const A = e.attack;
+    if (!A) {
+      e.atkTimer -= dt;
+      if (e.atkTimer > 0 || d > 650) return;
+      e.attack = { t: 0, n: 0 };
+      return;
+    }
+    A.t += dt;
+    e.desX = e.desY = 0;
+    if (e.bomber) {
+      // Three bombs, one aimed right at you and two near you.
+      if (A.n === 0 && A.t > 0.4) {
+        const fall = 1.1;
+        for (let i = 0; i < 3; i++) {
+          const x = player.x + player.vx * 0.4 + (i ? rand(-140, 140) : 0), y = player.y + player.vy * 0.4 + (i ? rand(-140, 140) : 0);
+          state.rings.push({ x, y, r: 50, maxR: 50, life: fall, maxLife: fall, color: "#00e676", fixed: true });
+          state.enemyBullets.push({ x: e.x, y: e.y, vx: (x - e.x) / fall, vy: (y - e.y) / fall, vh: 0, r: 14, dmg: e.dmg, life: fall + 1,
+            h: e.z + e.r, blast: 50, lob: { t: 0, fall, h0: e.z + e.r }, puddle: e.dmg * 0.6, color: "#00e676" });
+        }
+        splat(e.x, e.y, e.z + e.r, e.color, 10);
+        A.n = 1;
+      }
+      if (A.t > 0.9) { e.attack = null; e.atkTimer = rand(3.5, 5); }
+    } else {
+      // Inhale: pull the player in, then spit a fan of goo.
+      const range = 520;
+      if (A.t < 1.8) {
+        if (Math.random() < dt * 30) {
+          const a = rand(0, Math.PI * 2), r = rand(e.r + 60, range);
+          state.particles.push({ x: e.x + Math.cos(a) * r, y: e.y + Math.sin(a) * r, h: rand(5, 60), vx: -Math.cos(a) * 500, vy: -Math.sin(a) * 500, vh: 250, r: 4, life: 0.5, color: "#ffb3e6" });
+        }
+        if (d < range && d > e.r) {
+          const pull = 260 * (1 - d / range) + 90;
+          player.vx -= (dx / d) * pull * dt * 6; player.vy -= (dy / d) * pull * dt * 6;
+        }
+      } else if (A.n === 0) {
+        const base = Math.atan2(dy, dx), n = 7;
+        for (let i = 0; i < n; i++) {
+          const a = base + (i - (n - 1) / 2) * 0.16;
+          state.enemyBullets.push({ x: e.x + Math.cos(a) * e.r, y: e.y + Math.sin(a) * e.r, vx: Math.cos(a) * 330, vy: Math.sin(a) * 330, r: 10, dmg: e.dmg * 0.5, life: 3, h: Math.max(14, e.z) });
+        }
+        splat(e.x, e.y, e.z, e.color, 14);
+        A.n = 1;
+      }
+      if (A.t > 2.3) { e.attack = null; e.atkTimer = rand(5, 7); }
+    }
+  }
+
   let bannerTimer = 0;
   function showBanner(text) {
     $("banner").textContent = text;
@@ -1622,12 +1674,12 @@ uniform float uPhase;`)
       state.waveTimer = 0; state.wave++;
       if (state.wave % BOSS_EVERY === 0) {
         const tier = state.wave / BOSS_EVERY, extra = Math.max(0, tier - FINAL_TIER);
-        const boss = spawnEnemy(tier >= FINAL_TIER ? "finalBoss" : "boss", undefined, undefined, 1 + (Math.min(tier, FINAL_TIER) - 1) * 0.5);
+        const boss = spawnEnemy(tier === FINAL_TIER ? "finalBoss" : "boss", undefined, undefined, 1 + (Math.min(tier, FINAL_TIER) - 1) * 0.5);
         boss.tier = Math.min(tier, FINAL_TIER);
         boss.juice *= BOSS_JUICE_GROWTH ** (tier - 1); // each boss is worth a lot more than the last
         boss.hp = boss.maxHp *= 1.5 ** extra;
         boss.dmg *= 1.25 ** extra;
-        showBanner(tier === FINAL_TIER ? "FINAL BOSS!" : tier > FINAL_TIER ? `FINAL BOSS RETURNS! (WAVE ${state.wave})` : `BOSS WAVE ${state.wave}!`);
+        showBanner(tier === FINAL_TIER ? "FINAL BOSS!" : `BOSS WAVE ${state.wave}!`);
       }
     }
     state.spawnTimer -= dt;
@@ -1647,7 +1699,7 @@ uniform float uPhase;`)
     const sin = Math.sin(cam.yaw), cos = Math.cos(cam.yaw);
     let mx = -sin * iy + cos * ix, my = -cos * iy - sin * ix;
     const len = Math.hypot(mx, my) || 1;
-    const spd = player.speed * player.speedMult * Math.max(0.6, 1 - (player.r - player.baseR) / 300);
+    const spd = player.speed * player.speedMult * Math.max(0.6, 1 - (player.r - player.baseR) / 300) * (player.slowT > 0 ? 0.55 : 1);
     player.desX = (mx / len) * spd;
     player.desY = (my / len) * spd;
     jumpBuffer -= dt;
@@ -1695,6 +1747,7 @@ uniform float uPhase;`)
           e.vx += dirX * e.speed * 0.6; e.vy += dirY * e.speed * 0.6;
         }
       }
+      if (e.bomber || e.gulper) bigEnemyAttack(e, dt, dx, dy, d);
       if (e.ranged) {
         e.shootTimer -= dt;
         if (e.shootTimer <= 0 && d < 500) {
@@ -1783,8 +1836,16 @@ uniform float uPhase;`)
     }
 
     // Puddles hurt (and maybe slow) blobs standing in them.
+    player.slowT = Math.max(0, (player.slowT || 0) - dt);
     for (const p of state.puddles) {
       p.life -= dt;
+      if (p.hostile) {
+        if (player.z - player.r < 10 && Math.hypot(player.x - p.x, player.y - p.y) < p.r + player.r * 0.5) {
+          player.slowT = 0.2;
+          hurtPlayer(p.dps * 0.5);
+        }
+        continue;
+      }
       for (const e of state.enemies) {
         if (e.dead || e.z > e.r * 1.6 || Math.hypot(e.x - p.x, e.y - p.y) > p.r + e.r * 0.5) continue;
         damageEnemy(e, p.dps * dt);
@@ -1857,11 +1918,16 @@ uniform float uPhase;`)
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
       // Falling boss globs explode where they land.
       if (b.blast) {
-        b.h += b.vh * dt;
+        if (b.lob) {
+          b.lob.t += dt;
+          const u = b.lob.t / b.lob.fall;
+          b.h = b.lob.h0 * (1 - u) + 380 * 4 * u * (1 - u);
+        } else b.h += b.vh * dt;
         if (b.h <= 8) {
           b.life = 0;
-          splat(b.x, b.y, 8, "#d7263d", 12);
-          state.rings.push({ x: b.x, y: b.y, r: 10, maxR: b.blast, life: 0.25, maxLife: 0.25, color: "#ff4b4b" });
+          splat(b.x, b.y, 8, b.color || "#d7263d", 12);
+          state.rings.push({ x: b.x, y: b.y, r: 10, maxR: b.blast, life: 0.25, maxLife: 0.25, color: b.color || "#ff4b4b" });
+          if (b.puddle) state.puddles.push({ x: b.x, y: b.y, r: b.blast, life: 3, maxLife: 3, dps: b.puddle, slow: 0, color: b.color, hostile: true });
           if (dist(b, player) < b.blast + player.r * 0.5 && player.z - player.r < 30) hurtPlayer(b.dmg);
         }
         continue;
@@ -1921,7 +1987,9 @@ uniform float uPhase;`)
 
       for (const e of state.enemies) {
         poseBlob(e, e.mesh, e.face, dt);
-        e.mesh.mat.emissive.set(e.flash > 0 ? "#ffffff" : e.slowT > 0 ? "#1d5a2c" : "#000000");
+        if (e.flash > 0) e.mesh.mat.emissive.set("#ffffff");
+        else if (e.slowT > 0) e.mesh.mat.emissive.set("#1d5a2c");
+        else e.mesh.mat.emissive.set(e.color).multiplyScalar(0.25);
         const show = e.boss || e.hp < e.maxHp;
         const { bg, fg } = e.hpBar;
         bg.visible = fg.visible = show;
