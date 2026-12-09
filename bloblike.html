@@ -1465,6 +1465,10 @@ uniform float uRadius;`)
   ringGeo.rotateX(-Math.PI / 2);
   const meteorPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#2a8a4a", roughness: 0.15 }), 20, true);
   const holePool = makePool(new THREE.MeshBasicMaterial({ color: "#1a0630" }), 10);
+  // Flat filled disc showing a black hole's pull radius (just a marker, not goo).
+  const discGeo = new THREE.CircleGeometry(1, 48);
+  discGeo.rotateX(-Math.PI / 2);
+  const holeDiscPool = makePool(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }), 10, false, discGeo);
   // Lightning: each jagged segment is a thin glowing box stretched between two points.
   const boltGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
   const boltPool = makePool(new THREE.MeshBasicMaterial({ color: "#ffffff" }), 400, false, boltGeo);
@@ -1874,8 +1878,6 @@ uniform float uRadius;`)
       const a = rand(0, Math.PI * 2), d = player.r + rand(80, 380);
       const hx = player.x + Math.cos(a) * d, hy = player.y + Math.sin(a) * d;
       state.holes.push({ x: hx, y: hy, r: B.size, life, maxLife: life, pull: B.pull, dps: B.dps * dm });
-      // Flat outline showing how far it pulls (just a marker, not a puddle).
-      state.rings.push({ x: hx, y: hy, r: B.size, maxR: B.size, life, maxLife: life, color: "#6a2bb8", fixed: true });
       T.blackhole = 7;
     }
     for (const h of state.holes) {
@@ -2641,6 +2643,10 @@ uniform float uRadius;`)
       fillPool(holePool, state.holes, (h, o, c) => {
         const s = 45 * Math.min(1, (h.maxLife - h.life) * 4, h.life * 3) * (1 + 0.08 * Math.sin(state.time * 20));
         o.position.set(h.x, 40, h.y); o.scale.setScalar(s); c.set("#1a0630");
+      });
+      fillPool(holeDiscPool, state.holes, (h, o, c) => {
+        const s = h.r * Math.min(1, (h.maxLife - h.life) * 4, h.life * 3);
+        o.position.set(h.x, 3, h.y); o.scale.set(s, 1, s); c.set("#6a2bb8");
       });
       drawBolts(state.bolts);
       for (const n of state.dmgNums) {
