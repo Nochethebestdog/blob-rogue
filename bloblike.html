@@ -1643,7 +1643,7 @@ uniform float uRadius;`)
       for (const e of state.enemies) {
         if (e.dead || Math.hypot(e.x - player.x, e.y - player.y) > R + e.r) continue;
         damageEnemy(e, POWER.frost(l).dmg * dm);
-        slowEnemy(e, 0.85, POWER.frost(l).freeze);
+        e.frozenT = Math.max(e.frozenT || 0, POWER.frost(l).freeze);
         splat(e.x, e.y, e.z, "#d8f6ff", 4);
       }
       T.frost = 5;
@@ -2092,12 +2092,14 @@ uniform float uRadius;`)
       const dx = player.x - e.x, dy = player.y - e.y, d = Math.hypot(dx, dy) || 1;
       let dirX = dx / d, dirY = dy / d;
       if (e.ranged && d < 260) { dirX = -dirX; dirY = -dirY; } // spitters keep distance
+      e.flash -= dt;
+      // Frozen blobs are stuck solid: no moving, hopping, shooting or attacking until they thaw.
+      if (e.frozenT > 0) { e.frozenT -= dt; e.desX = e.desY = 0; continue; }
       [dirX, dirY] = steer(e, dirX, dirY);
       const slowMult = e.slowT > 0 ? 1 - e.slowAmt : 1;
       e.slowT -= dt;
       e.desX = dirX * e.speed * slowMult; e.desY = dirY * e.speed * slowMult;
       e.face = Math.atan2(dy, dx);
-      e.flash -= dt;
       if (e.boss) bossBrain(e, dt, dx, dy, d);
       if (e.hop && e.grounded && !e.attack) {
         e.hopTimer -= dt;
@@ -2379,7 +2381,8 @@ uniform float uRadius;`)
 
       for (const e of state.enemies) {
         poseBlob(e, e.mesh, e.face, dt);
-        if (e.slowT > 0) e.mesh.mat.emissive.set("#1d5a2c");
+        if (e.frozenT > 0) e.mesh.mat.emissive.set("#3a8fb8");
+        else if (e.slowT > 0) e.mesh.mat.emissive.set("#1d5a2c");
         else e.mesh.mat.emissive.set(e.color).multiplyScalar(0.25);
         const show = e.boss || e.hp < e.maxHp;
         const { bg, fg } = e.hpBar;
