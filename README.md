@@ -53,7 +53,7 @@ python3 build.py
   - ⚪ **Common** (gray): Thicker Goo, Slippery, Juice Magnet, Spring Goo, Regrowth, Big Gulp, Sticky Goo, Heavy Landing, Bouncy Goo, Bubble Jump, Blob Buddy (mini blobs that circle you on the ground)
   - 🟢 **Uncommon** (green): Acidic Spit, Rapid Squirt, Acid Skin, Rubbery Skin (take 15% less damage), Quick Recovery, Splash Goo, Luck (+10% luck per level: better odds for rarer mutations), Sticky Puddle
   - 🔵 **Rare** (blue): Split Spit, Piercing Glob, Seeker Goo, Ground Slam, Slime Dash, Toxic Trail, Spiky Membrane, Slurp Heal
-  - 🟣 **Epic** (purple): Reform, Goo Nova, **Chain Lightning** (zaps a blob and chains to more), **Frost Pulse** (freezes everything around you)
+  - 🟣 **Epic** (purple): Reform, Goo Nova, **Chain Lightning** (zaps a blob and chains to more), **Frost Pulse** (freezes everything around you; bosses just slow to half speed)
   - 🟠 **Legendary** (orange): **Goo Meteors** (exploding goo rains from the sky), **Black Hole** (opens at a random spot around you and sucks blobs in)
 - **Abilities:** some level-up picks (marked ABILITY) unlock an active ability. Picking it again powers it up. Cooldowns show at the bottom of the screen.
   - **Slime Dash** (Shift): dash through blobs, damaging them. You can't be hurt while dashing.

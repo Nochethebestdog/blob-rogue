@@ -1597,7 +1597,9 @@ uniform float uRadius;`)
       for (const e of state.enemies) {
         if (e.dead || Math.hypot(e.x - player.x, e.y - player.y) > R + e.r) continue;
         damageEnemy(e, POWER.frost(l).dmg * dm);
-        e.frozenT = Math.max(e.frozenT || 0, POWER.frost(l).freeze);
+        // Bosses are too big to freeze solid: they just slow to half speed instead.
+        if (e.boss) slowEnemy(e, 0.5, POWER.frost(l).freeze);
+        else e.frozenT = Math.max(e.frozenT || 0, POWER.frost(l).freeze);
         splat(e.x, e.y, e.z, "#d8f6ff", 4);
       }
       T.frost = 5;
