@@ -2018,18 +2018,26 @@ uniform float uRadius;`)
     // Goo bullets
     for (const b of state.bullets) {
       if (player.homing > 0) {
-        let best = null, bd = 220 + 80 * player.homing;
-        for (const e of state.enemies) {
-          if (e.dead || b.hit.has(e)) continue;
-          const d = dist(b, e);
-          if (d < bd) { bd = d; best = e; }
+        // Seeker Goo locks onto one blob and keeps chasing it until it hits it or the blob dies.
+        const reachable = (e) => !e.dead && !b.hit.has(e) && Math.abs(b.h - e.z) < b.r + e.r;
+        if (b.target && !reachable(b.target)) b.target = null;
+        if (!b.target) {
+          let bd = 220 + 80 * player.homing;
+          for (const e of state.enemies) {
+            if (!reachable(e)) continue;
+            const d = dist(b, e);
+            if (d < bd) { bd = d; b.target = e; }
+          }
         }
-        if (best) {
-          const cur = Math.atan2(b.vy, b.vx), want = Math.atan2(best.y - b.y, best.x - b.x);
+        const t = b.target;
+        if (t) {
+          const cur = Math.atan2(b.vy, b.vx), want = Math.atan2(t.y - b.y, t.x - b.x);
           let diff = want - cur;
           diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-          const turn = clamp(diff, -player.homing * 3 * dt, player.homing * 3 * dt);
           const sp = Math.hypot(b.vx, b.vy);
+          // Turn tighter when close so it can't end up circling its target.
+          const rate = Math.max(player.homing * 3, (2 * sp) / Math.max(1, dist(b, t)));
+          const turn = clamp(diff, -rate * dt, rate * dt);
           b.vx = Math.cos(cur + turn) * sp; b.vy = Math.sin(cur + turn) * sp;
         }
       }
