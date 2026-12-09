@@ -587,13 +587,13 @@ uniform float uRadius;`)
   // in bulges out elsewhere), and it lags behind when the blob speeds up, lands or hits things.
   // Directions are in game space (x, y on the ground, z up).
   const SKIN = {
-    stiff: 260,     // pull back toward round
-    tension: 1600,  // surface tension: smooths out bends (but lets flat contact patches stay flat)
-    damp: 6,        // how fast jiggles settle
+    stiff: 100,     // pull back toward round
+    tension: 700,   // surface tension: smooths out bends (but lets flat contact patches stay flat)
+    damp: 3,        // how fast jiggles settle
     volume: 1.2,    // how fast squished-out goo bulges elsewhere
-    inertia: 0.28,  // how much the goo lags behind accelerations (landing, launching, bumping)
-    maxLag: 0.35,   // ...but never by more than this (in radii), or hard hits would cave it in
-    minFree: 0.55,  // skin that isn't pressed by anything never sinks closer to the center than this
+    inertia: 0.5,   // how much the goo lags behind accelerations (landing, launching, bumping)
+    maxLag: 0.7,    // ...but never by more than this (in radii), or hard hits would cave it in
+    minFree: 0.42,  // skin that isn't pressed by anything never sinks closer to the center than this
     step: 1 / 120,
   };
   function makeSkinTemplate(widthSegs, heightSegs) {
@@ -720,9 +720,9 @@ uniform float uRadius;`)
     // Slosh the goo's center: a damped spring pulled opposite to what the goo feels.
     const slosh = (1 - (b.sag || 0.66)) * 0.75 / g, sh = Math.min(dt, 1 / 20) / 4;
     for (let s = 0; s < 4; s++) {
-      S.ovx += ((-S.ax * slosh - S.ox) * 150 - S.ovx * 14) * sh;
-      S.ovy += ((-S.ay * slosh - S.oy) * 150 - S.ovy * 14) * sh;
-      S.ovz += ((-S.az * slosh - S.oz) * 150 - S.ovz * 14) * sh;
+      S.ovx += ((-S.ax * slosh - S.ox) * 55 - S.ovx * 7) * sh;
+      S.ovy += ((-S.ay * slosh - S.oy) * 55 - S.ovy * 7) * sh;
+      S.ovz += ((-S.az * slosh - S.oz) * 55 - S.ovz * 7) * sh;
       S.ox += S.ovx * sh; S.oy += S.ovy * sh; S.oz += S.ovz * sh;
     }
     const oL = Math.hypot(S.ox, S.oy, S.oz);
