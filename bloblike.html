@@ -994,12 +994,25 @@ uniform float uRadius;`)
     S.geo.attributes.normal.needsUpdate = true;
   }
 
-  // How far the skin reaches along a game-space direction (for placing the face).
-  function skinReach(S, x, y, z) {
-    const D = S.T.dirs;
-    let best = -2, bi = 0;
-    for (let i = 0; i < S.T.n; i++) { const d = D[i * 3] * x + D[i * 3 + 1] * y + D[i * 3 + 2] * z; if (d > best) { best = d; bi = i; } }
-    return S.rho[bi];
+  // Where the skin is along a direction (three.js space, unit blob): a smooth blend of the nearby
+  // skin points, giving the surface point and its outward normal. Eyes are stuck on there.
+  const _surf = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 1 };
+  function skinSurface(S, x, y, z) {
+    const D = S.T.dirs, rho = S.rho, N = S.nrm, n = S.T.n, c = 0.85;
+    let w = 0, r = 0, nx = 0, ny = 0, nz = 0;
+    for (let i = 0; i < n; i++) {
+      const k = i * 3, d = D[k] * x + D[k + 1] * z + D[k + 2] * y;
+      if (d <= c) continue;
+      const wi = (d - c) * (d - c);
+      w += wi; r += rho[i] * wi;
+      const L = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1;
+      nx += (N[k] / L) * wi; ny += (N[k + 1] / L) * wi; nz += (N[k + 2] / L) * wi;
+    }
+    r = w > 0 ? r / w : 1;
+    const L = Math.hypot(nx, ny, nz);
+    _surf.x = x * r; _surf.y = y * r; _surf.z = z * r;
+    if (L > 0) { _surf.nx = nx / L; _surf.ny = ny / L; _surf.nz = nz / L; } else { _surf.nx = x; _surf.ny = y; _surf.nz = z; }
+    return _surf;
   }
 
   // Unit-size blob centered on its group; the face (eyes) points along +X.
@@ -1009,19 +1022,16 @@ uniform float uRadius;`)
     const skin = makeSkin(SKIN_FINE);
     const body = new THREE.Mesh(skin.geo, mat);
     body.castShadow = true;
-    const face = new THREE.Group();
+    const face = new THREE.Group(), eyes = [];
     for (const s of [-1, 1]) {
       const eye = new THREE.Mesh(sphereGeo, eyeWhiteMat);
-      eye.scale.setScalar(0.22);
-      eye.position.set(0.75, 0.38, s * 0.33);
       const pupil = new THREE.Mesh(sphereGeo, pupilMat);
-      pupil.scale.setScalar(0.11);
-      pupil.position.set(0.93, 0.4, s * 0.33);
       face.add(eye, pupil);
+      eyes.push({ eye, pupil, side: s });
     }
     group.add(body, face);
     scene.add(group);
-    return { group, body, face, mat, skin };
+    return { group, body, face, eyes, mat, skin };
   }
 
   // Pick the skin resolution for whichever body this blob mesh is now showing, and start it round.
@@ -1040,12 +1050,20 @@ uniform float uRadius;`)
     writeSkin(S);
     m.group.position.set(S.cx, S.cz, S.cy);
     m.group.scale.setScalar(b.r);
-    m.face.rotation.y = -faceAngle;
-    // Eyes ride on the goo: they move in and out with the skin in front.
-    const fx = Math.cos(faceAngle), fy = Math.sin(faceAngle);
-    const front = skinReach(S, fx * 0.9, fy * 0.9, 0.42);
-    m.face.position.set(fx * (front - 1) * 0.6, (skinReach(S, 0, 0, 1) - 1) * 0.5, fy * (front - 1) * 0.6);
-    m.face.scale.setScalar(clamp(0.7 + front * 0.3, 0.8, 1.3));
+    // Eyes are stuck onto the goo: each one sits on the skin where it is right now and follows it
+    // in and out (and tilts with it), so they never sink inside the body.
+    const ca = Math.cos(faceAngle), sa = Math.sin(faceAngle);
+    for (const E of m.eyes) {
+      // Rest spot (facing +X, three.js space) turned to face the way the blob is looking.
+      const lx = 0.832, ly = 0.416, lz = E.side * 0.367;
+      const p = skinSurface(S, lx * ca - lz * sa, ly, lx * sa + lz * ca);
+      const big = clamp(0.7 + 0.3 * Math.hypot(p.x, p.y, p.z), 0.85, 1.2);
+      const er = 0.22 * big;
+      E.eye.scale.setScalar(er);
+      E.eye.position.set(p.x - p.nx * er * 0.3, p.y - p.ny * er * 0.3, p.z - p.nz * er * 0.3);
+      E.pupil.scale.setScalar(0.11 * big);
+      E.pupil.position.set(E.eye.position.x + p.nx * er * 0.78, E.eye.position.y + p.ny * er * 0.78, E.eye.position.z + p.nz * er * 0.78);
+    }
     const u = m.mat.userData.u;
     u.uCenter.value.set(S.cx, S.cz, S.cy);
     u.uRadius.value = b.r;
