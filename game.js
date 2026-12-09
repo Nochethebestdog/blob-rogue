@@ -1049,7 +1049,7 @@ uniform float uRadius;`)
   const enemyBulletPool = makePool(new THREE.MeshStandardMaterial({ emissive: "#5a2d8a", roughness: 0.2 }), 400, true);
   const orbPool = makePool(new THREE.MeshStandardMaterial({ transparent: true, opacity: BLOB_OPACITY, emissive: "#1f6b34", roughness: 0.2 }), 16, true);
   // ---------- Goo puddles ----------
-  // Every puddle (toxic trail, sticky puddle, meteor goo, black hole pool, goo bombs) is a real
+  // Every puddle (toxic trail, sticky puddle, meteor goo, goo bombs) is a real
   // mound of goo: a round grid of points whose thickness is simulated like a liquid surface.
   // It drapes over whatever it landed on, splashes and spreads out when it lands, gets pushed
   // aside by blobs moving through it (bulging up around them, with ripples), and dries up.
@@ -1678,7 +1678,8 @@ uniform float uRadius;`)
       const a = rand(0, Math.PI * 2), d = player.r + rand(80, 380);
       const hx = player.x + Math.cos(a) * d, hy = player.y + Math.sin(a) * d;
       state.holes.push({ x: hx, y: hy, r: B.size, life, maxLife: life, pull: B.pull, dps: B.dps * dm });
-      state.puddles.push({ x: hx, y: hy, r: B.size, life, maxLife: life, dps: 0, slow: 0, color: "#6a2bb8" });
+      // Flat outline showing how far it pulls (just a marker, not a puddle).
+      state.rings.push({ x: hx, y: hy, r: B.size, maxR: B.size, life, maxLife: life, color: "#6a2bb8", fixed: true });
       T.blackhole = 7;
     }
     for (const h of state.holes) {
