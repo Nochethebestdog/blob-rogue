@@ -681,9 +681,8 @@ import(threeSource).then((THREE) => {
   }
 
   // ---------- Squishy blob material ----------
-  // A vertex shader flattens the blob wherever it presses into a contact plane (ground, walls,
-  // other blobs) and bulges it outward a bit so it looks like it keeps its volume.
-  const MAX_PLANES = 6;
+  // The squish itself is simulated on the CPU (see "Soft-body skin"). The vertex shader only
+  // handles big blobs oozing *through* small rocks and stems, wrapping the goo around them.
   const MAX_SOLIDS = 4;
   // Simple sky-over-grass reflection map so the glossy goo doesn't get black edges.
   const blobEnv = (() => {
@@ -705,27 +704,17 @@ import(threeSource).then((THREE) => {
   function makeSquishMaterial(color) {
     const mat = new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity: BLOB_OPACITY, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15, envMap: blobEnv, envMapIntensity: 0.6 });
     const u = {
-      uPlanes: { value: Array.from({ length: MAX_PLANES }, () => new THREE.Vector4()) },
-      uPlaneCount: { value: 0 },
       uSolidA: { value: Array.from({ length: MAX_SOLIDS }, () => new THREE.Vector4()) },
       uSolidB: { value: Array.from({ length: MAX_SOLIDS }, () => new THREE.Vector4()) },
       uSolidCount: { value: 0 },
       uCenter: { value: new THREE.Vector3() },
-      uBase: { value: 0 },
-      uBulge: { value: 0 },
       uRadius: { value: 1 },
-      uSpread: { value: 0 },
-      uWobble: { value: 0 },
-      uTime: { value: 0 },
-      uPhase: { value: Math.random() * 100 },
     };
     mat.userData.u = u;
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u);
       sh.vertexShader = sh.vertexShader
         .replace("#include <common>", `#include <common>
-uniform vec4 uPlanes[${MAX_PLANES}];
-uniform int uPlaneCount;
 uniform vec4 uSolidA[${MAX_SOLIDS}];
 uniform vec4 uSolidB[${MAX_SOLIDS}];
 uniform int uSolidCount;
@@ -735,36 +724,11 @@ float solidSdf(vec2 p, vec4 A, vec4 B) {
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - B.x;
 }
 uniform vec3 uCenter;
-uniform float uBase;
-uniform float uBulge;
-uniform float uRadius;
-uniform float uSpread;
-uniform float uWobble;
-uniform float uTime;
-uniform float uPhase;`)
+uniform float uRadius;`)
         .replace("#include <begin_vertex>", `#include <begin_vertex>
 {
   vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
-  vec3 rel = wp - uCenter;
-  // Jelly wobble: slow ripples across the surface.
-  float wob = sin(uTime * 7.0 + uPhase + (rel.x * 2.5 + rel.z * 1.7) / uRadius) * sin(uTime * 5.3 + uPhase * 1.3 + rel.y * 2.0 / uRadius);
-  rel *= 1.0 + uBulge + uWobble * wob;
-  // Goo sags: the part near whatever it's sitting on (uBase) spreads outward. The widest
-  // point sits a little above the ground and the very edge curls back under, so the rim
-  // is a rounded bead (like a water droplet) instead of a thin, sharp skirt.
-  float h = (uCenter.y + rel.y - uBase) / uRadius;
-  float low = 1.0 - smoothstep(0.0, 0.85, h);
-  float rim = 0.18;
-  float curl = sqrt(clamp(h / rim, 0.0, 1.0));
-  rel.xz *= 1.0 + uSpread * low * low * mix(0.45, 1.0, curl);
-  #ifndef FLAT_SHADED
-  // Normals follow the rounded rim: facing down-and-out below it, sideways at it, up-and-out above.
-  vec3 outward = normalize(vec3(rel.x, 0.0, rel.z) + vec3(1e-5, 0.0, 0.0));
-  vec3 rimN = normalize(outward + vec3(0.0, clamp((h - rim) / rim, -0.9, 1.4), 0.0));
-  vNormal = normalize(mix(vNormal, (viewMatrix * vec4(rimN, 0.0)).xyz, low * min(1.0, uSpread * 2.5)));
-  #endif
-  wp = uCenter + rel;
-  // Goo flows around obstacles: points that would end up inside a rock/stem/wall get pushed
+  // Goo flows through obstacles: points that would end up inside a rock/stem/wall get pushed
   // smoothly out around its sides (wrapping it) or up over its top (draping), whichever is closer.
   for (int i = 0; i < ${MAX_SOLIDS}; i++) {
     if (i >= uSolidCount) break;
@@ -794,16 +758,6 @@ uniform float uPhase;`)
     vNormal = normalize(mix(vNormal, (viewMatrix * vec4(normalize(n), 0.0)).xyz, clamp(sidePush / (uRadius * 0.4), 0.0, 0.6)));
     #endif
   }
-  for (int i = 0; i < ${MAX_PLANES}; i++) {
-    if (i >= uPlaneCount) break;
-    float d = dot(uPlanes[i].xyz, wp) - uPlanes[i].w;
-    if (d < 0.0) {
-      wp -= uPlanes[i].xyz * d;
-      #ifndef FLAT_SHADED
-      if (uPlanes[i].y < 0.9) vNormal = normalize(mix(vNormal, (viewMatrix * vec4(-uPlanes[i].xyz, 0.0)).xyz, clamp(-d / (uRadius * 0.15), 0.0, 1.0)));
-      #endif
-    }
-  }
   transformed = (inverse(modelMatrix) * vec4(wp, 1.0)).xyz;
 }`);
     };
@@ -815,11 +769,222 @@ uniform float uPhase;`)
   const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: "#ffffff", transparent: true, opacity: BLOB_OPACITY, roughness: 0.3 });
   const pupilMat = new THREE.MeshStandardMaterial({ color: "#111111", transparent: true, opacity: BLOB_OPACITY, roughness: 0.2 });
 
+  // ---------- Soft-body skin ----------
+  // Every blob's surface is a net of springy points. Each point sits along a fixed direction from
+  // the blob's center at some distance `rho` (1 = round). Points are blocked by the real shapes
+  // they touch (ground, angled rock faces, round mushroom caps, other blobs), so squishes take
+  // the curved shape of whatever is pressing in. Springs pull each point back to round and drag
+  // its neighbours along (smooth curves and ripples), the goo keeps its volume (what gets pushed
+  // in bulges out elsewhere), and it lags behind when the blob speeds up, lands or hits things.
+  // Directions are in game space (x, y on the ground, z up).
+  const SKIN = {
+    stiff: 260,     // pull back toward round
+    tension: 1600,  // surface tension: smooths out bends (but lets flat contact patches stay flat)
+    damp: 6,        // how fast jiggles settle
+    volume: 1.2,    // how fast squished-out goo bulges elsewhere
+    inertia: 0.28,  // how much the goo lags behind accelerations (landing, launching, bumping)
+    step: 1 / 120,
+  };
+  function makeSkinTemplate(widthSegs, heightSegs) {
+    const geo = new THREE.SphereGeometry(1, widthSegs, heightSegs);
+    const pos = geo.attributes.position, map = new Int32Array(pos.count), ids = new Map(), dirs = [];
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const key = `${x.toFixed(4)},${y.toFixed(4)},${z.toFixed(4)}`;
+      if (!ids.has(key)) { ids.set(key, dirs.length / 3); dirs.push(x, z, y); } // three.js y-up -> game z-up
+      map[i] = ids.get(key);
+    }
+    const n = dirs.length / 3, idx = geo.index.array, nbs = Array.from({ length: n }, () => new Set()), tris = [];
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = map[idx[t]], b = map[idx[t + 1]], c = map[idx[t + 2]];
+      if (a === b || b === c || a === c) continue;
+      tris.push(a, b, c);
+      nbs[a].add(b).add(c); nbs[b].add(a).add(c); nbs[c].add(a).add(b);
+    }
+    const nbStart = new Int32Array(n + 1), nbList = [];
+    nbs.forEach((set, i) => { nbStart[i] = nbList.length; nbList.push(...set); });
+    nbStart[n] = nbList.length;
+    // Vertex rows bunch up near the poles of a UV sphere, so weight each point by its share of the surface.
+    const w = new Float32Array(n);
+    let sum = 0;
+    for (let i = 0; i < n; i++) { w[i] = Math.max(0.03, Math.sqrt(1 - dirs[i * 3 + 2] ** 2)); sum += w[i]; }
+    for (let i = 0; i < n; i++) w[i] /= sum;
+    // Surface tension pulls each point toward the average of its neighbours. On a round blob that
+    // average sits slightly inside, so remember that resting offset and only react to changes.
+    const lap0 = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let x = 0, y = 0, z = 0;
+      for (let k = nbStart[i]; k < nbStart[i + 1]; k++) { const j = nbList[k] * 3; x += dirs[j]; y += dirs[j + 1]; z += dirs[j + 2]; }
+      const c = nbStart[i + 1] - nbStart[i];
+      lap0[i] = (x * dirs[i * 3] + y * dirs[i * 3 + 1] + z * dirs[i * 3 + 2]) / c - 1;
+    }
+    return { geo, map, dirs: new Float32Array(dirs), n, nbStart, nbList: new Int32Array(nbList), w, lap0, tris: new Int32Array(tris) };
+  }
+  // Small blobs use a coarser net: it looks the same at their size and keeps big swarms cheap.
+  const SKIN_FINE = makeSkinTemplate(30, 20), SKIN_COARSE = makeSkinTemplate(18, 12), SKIN_COARSE_R = 30;
+
+  function makeSkin(T) {
+    const geo = T.geo.clone();
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
+    return {
+      T, geo, rho: new Float32Array(T.n).fill(1), vel: new Float32Array(T.n), max: new Float32Array(T.n),
+      nrm: new Float32Array(T.n * 3), inf: 0, ax: 0, ay: 0, az: PHYS.gravity, pvx: 0, pvy: 0, pvz: 0, fresh: true,
+      // The goo's center can slosh away from the physics ball's center (in radii): it sinks when
+      // resting so the blob settles and spreads, and swings behind when the blob is shoved.
+      ox: 0, oy: 0, oz: 0, ovx: 0, ovy: 0, ovz: 0, cx: 0, cy: 0, cz: 0,
+    };
+  }
+
+  // How far (in radii) the ray from the blob's center along each skin direction can go before
+  // it hits something solid. Capped at 2 (free).
+  function skinLimits(S, b) {
+    const T = S.T, D = T.dirs, n = T.n, M = S.max, r = b.r, cx = S.cx, cy = S.cy, cz = S.cz;
+    for (let i = 0; i < n; i++) { const dz = D[i * 3 + 2]; M[i] = dz < -1e-4 ? Math.min(2, cz / (-dz * r)) : 2; }
+    const reach = r * 1.8;
+    for (const o of obstaclesNear(cx, cy, reach)) {
+      if (flowsThrough(b, o)) continue; // the shader wraps goo around these instead
+      for (const part of o.solid) {
+        const d0 = partSurface(part, cx, cy, cz).d;
+        if (d0 > reach || d0 < 0) continue; // (center inside it: can't tell which way is out, so skip)
+        // Sphere-trace each ray: step forward by the distance to the surface until we touch it.
+        for (let i = 0; i < n; i++) {
+          const dx = D[i * 3], dy = D[i * 3 + 1], dz = D[i * 3 + 2], lim = M[i] * r;
+          let t = 0, d = d0;
+          for (let k = 0; k < 10 && t < lim; k++) {
+            if (d < 0.75) break;
+            t += d;
+            d = partSurface(part, cx + dx * t, cy + dy * t, cz + dz * t).d;
+          }
+          if (t < lim && d < 0.75) M[i] = Math.max(0.2, t / r);
+        }
+      }
+    }
+    // Other blobs: the two goos meet at a shared curved wall, like soap bubbles. The smaller blob
+    // has more pressure, so it bulges into the bigger one; equal blobs meet flat. Heavier blobs
+    // get squished less (same split as the physics push).
+    for (const c of b.touching) {
+      const o = c.o, os = o.skinS, ox = os ? os.cx : o.x, oy = os ? os.cy : o.y, oz = os ? os.cz : o.z;
+      let nx = ox - cx, ny = oy - cy, nz = oz - cz;
+      const dist = Math.hypot(nx, ny, nz);
+      if (dist < 1e-3) continue;
+      nx /= dist; ny /= dist; nz /= dist;
+      const ext = (r - c.pen * (1 - c.share)) * dist / (r + o.r - c.pen); // how far our goo reaches toward them
+      const kappa = 1 / r - 1 / o.r;
+      if (Math.abs(kappa) * r < 0.03) {
+        for (let i = 0; i < n; i++) {
+          const dn = D[i * 3] * nx + D[i * 3 + 1] * ny + D[i * 3 + 2] * nz;
+          if (dn > 1e-3) { const t = ext / dn / r; if (t < M[i]) M[i] = Math.max(0.2, t); }
+        }
+        continue;
+      }
+      const Rc = 1 / Math.abs(kappa), side = kappa > 0 ? -1 : 1; // wall's center: our side if we're smaller
+      const qx = cx - (cx + nx * (ext + side * Rc)), qy = cy - (cy + ny * (ext + side * Rc)), qz = cz - (cz + nz * (ext + side * Rc));
+      const cc = qx * qx + qy * qy + qz * qz - Rc * Rc;
+      for (let i = 0; i < n; i++) {
+        const bb = qx * D[i * 3] + qy * D[i * 3 + 1] + qz * D[i * 3 + 2], disc = bb * bb - cc;
+        if (disc <= 0) continue;
+        let t;
+        if (kappa > 0) t = -bb + Math.sqrt(disc); // we're inside the wall's sphere: stop where the ray leaves it
+        else if (bb < 0) t = -bb - Math.sqrt(disc); // we're outside it: stop where the ray hits it
+        else continue;
+        t /= r;
+        if (t > 0 && t < M[i]) M[i] = Math.max(0.2, t);
+      }
+    }
+  }
+
+  function stepSkin(S, b, dt) {
+    const T = S.T, D = T.dirs, n = T.n, rho = S.rho, vel = S.vel, M = S.max, W = T.w, nbS = T.nbStart, nbL = T.nbList, lap0 = T.lap0;
+    // What the goo "feels": the body's acceleration minus gravity. Resting on the ground that's
+    // straight up (so it sags), while flying it's zero (no sag), and landings/bumps are big kicks.
+    if (S.fresh) { S.pvx = b.vx; S.pvy = b.vy; S.pvz = b.vz; S.fresh = false; }
+    const idt = 1 / Math.max(dt, 1e-3), g = PHYS.gravity;
+    let ax = (b.vx - S.pvx) * idt, ay = (b.vy - S.pvy) * idt, az = (b.vz - S.pvz) * idt + g;
+    S.pvx = b.vx; S.pvy = b.vy; S.pvz = b.vz;
+    const aL = Math.hypot(ax, ay, az), aMax = g * 4;
+    if (aL > aMax) { ax *= aMax / aL; ay *= aMax / aL; az *= aMax / aL; }
+    const f = Math.min(1, dt * 25);
+    S.ax += (ax - S.ax) * f; S.ay += (ay - S.ay) * f; S.az += (az - S.az) * f;
+    // Slosh the goo's center: a damped spring pulled opposite to what the goo feels.
+    const slosh = (1 - (b.sag || 0.66)) * 0.75 / g, sh = Math.min(dt, 1 / 20) / 4;
+    for (let s = 0; s < 4; s++) {
+      S.ovx += ((-S.ax * slosh - S.ox) * 150 - S.ovx * 14) * sh;
+      S.ovy += ((-S.ay * slosh - S.oy) * 150 - S.ovy * 14) * sh;
+      S.ovz += ((-S.az * slosh - S.oz) * 150 - S.ovz * 14) * sh;
+      S.ox += S.ovx * sh; S.oy += S.ovy * sh; S.oz += S.ovz * sh;
+    }
+    const oL = Math.hypot(S.ox, S.oy, S.oz);
+    if (oL > 0.45) { S.ox *= 0.45 / oL; S.oy *= 0.45 / oL; S.oz *= 0.45 / oL; }
+    S.cx = b.x + S.ox * b.r; S.cy = b.y + S.oy * b.r;
+    // Never let the center sink into whatever is underneath.
+    const floor = groundHeight(S.cx, S.cy) + b.r * 0.3;
+    S.cz = Math.max(b.z + S.oz * b.r, Math.min(b.z, floor));
+    skinLimits(S, b);
+    // A blob's "sag" (how flat it rests) sets how strongly gravity pulls its goo down.
+    const lag = SKIN.inertia * SKIN.stiff * (1 - (b.sag || 0.66)) / 0.34 / g;
+    const gx = S.ax * lag, gy = S.ay * lag, gz = S.az * lag;
+    const steps = Math.max(1, Math.ceil(Math.min(dt, 1 / 20) / SKIN.step)), h = Math.min(dt, 1 / 20) / steps;
+    for (let s = 0; s < steps; s++) {
+      let V = 0;
+      for (let i = 0; i < n; i++) V += W[i] * rho[i] * rho[i] * rho[i];
+      // Keep volume: a direct push plus a slow correction for what's left (too fast would pump).
+      S.inf = clamp(S.inf + (1 - V) * SKIN.volume * h, -0.3, 0.9);
+      const target = 1 + clamp(S.inf + (1 - V) * 0.3, -0.3, 1);
+      for (let i = 0; i < n; i++) {
+        // Surface tension: how far the neighbours' average point sits outward along this direction.
+        let x = 0, y = 0, z = 0;
+        for (let k = nbS[i]; k < nbS[i + 1]; k++) { const j = nbL[k], r = rho[j]; x += D[j * 3] * r; y += D[j * 3 + 1] * r; z += D[j * 3 + 2] * r; }
+        const dx = D[i * 3], dy = D[i * 3 + 1], dz = D[i * 3 + 2];
+        const bend = (x * dx + y * dy + z * dz) / (nbS[i + 1] - nbS[i]) - rho[i] * (1 + lap0[i]);
+        const push = dx * gx + dy * gy + dz * gz;
+        vel[i] += (SKIN.stiff * (target - rho[i]) + SKIN.tension * bend - SKIN.damp * vel[i] - push) * h;
+      }
+      for (let i = 0; i < n; i++) {
+        let p = rho[i] + vel[i] * h;
+        // Pressing into something: stop there (goo doesn't bounce off, it spreads).
+        if (p > M[i]) { p = M[i]; if (vel[i] > 0) vel[i] = 0; }
+        if (p < 0.2) { p = 0.2; if (vel[i] < 0) vel[i] = 0; }
+        rho[i] = p;
+      }
+    }
+  }
+
+  // Write the simulated skin into the mesh (three.js space: y up), with smooth normals.
+  function writeSkin(S) {
+    const T = S.T, D = T.dirs, n = T.n, rho = S.rho, N = S.nrm, tris = T.tris, map = T.map;
+    N.fill(0);
+    for (let t = 0; t < tris.length; t += 3) {
+      const a = tris[t], b = tris[t + 1], c = tris[t + 2];
+      const ax = D[a * 3] * rho[a], ay = D[a * 3 + 2] * rho[a], az = D[a * 3 + 1] * rho[a];
+      const ux = D[b * 3] * rho[b] - ax, uy = D[b * 3 + 2] * rho[b] - ay, uz = D[b * 3 + 1] * rho[b] - az;
+      const vx = D[c * 3] * rho[c] - ax, vy = D[c * 3 + 2] * rho[c] - ay, vz = D[c * 3 + 1] * rho[c] - az;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (const v of [a, b, c]) { N[v * 3] += nx; N[v * 3 + 1] += ny; N[v * 3 + 2] += nz; }
+    }
+    const pos = S.geo.attributes.position.array, nor = S.geo.attributes.normal.array;
+    for (let j = 0; j < map.length; j++) {
+      const i = map[j], k = i * 3, L = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1;
+      pos[j * 3] = D[k] * rho[i]; pos[j * 3 + 1] = D[k + 2] * rho[i]; pos[j * 3 + 2] = D[k + 1] * rho[i];
+      nor[j * 3] = N[k] / L; nor[j * 3 + 1] = N[k + 1] / L; nor[j * 3 + 2] = N[k + 2] / L;
+    }
+    S.geo.attributes.position.needsUpdate = true;
+    S.geo.attributes.normal.needsUpdate = true;
+  }
+
+  // How far the skin reaches along a game-space direction (for placing the face).
+  function skinReach(S, x, y, z) {
+    const D = S.T.dirs;
+    let best = -2, bi = 0;
+    for (let i = 0; i < S.T.n; i++) { const d = D[i * 3] * x + D[i * 3 + 1] * y + D[i * 3 + 2] * z; if (d > best) { best = d; bi = i; } }
+    return S.rho[bi];
+  }
+
   // Unit-size blob centered on its group; the face (eyes) points along +X.
   function makeBlob(color) {
     const group = new THREE.Group();
     const mat = makeSquishMaterial(color);
-    const body = new THREE.Mesh(sphereGeo, mat);
+    const skin = makeSkin(SKIN_FINE);
+    const body = new THREE.Mesh(skin.geo, mat);
     body.castShadow = true;
     const face = new THREE.Group();
     for (const s of [-1, 1]) {
@@ -833,60 +998,49 @@ uniform float uPhase;`)
     }
     group.add(body, face);
     scene.add(group);
-    return { group, body, face, mat };
+    return { group, body, face, mat, skin };
   }
 
-  // Visual squash & stretch: a springy height scale that sags when resting on something,
-  // stretches tall while flying up/down, and jiggles after landings. Volume is kept roughly
-  // constant, so a squashed blob gets wider. The bottom stays where the physics body touches.
-  let blobTime = 0;
+  // Pick the skin resolution for whichever body this blob mesh is now showing, and start it round.
+  function attachSkin(m, b) {
+    const T = b.r < SKIN_COARSE_R && !b.fineSkin ? SKIN_COARSE : SKIN_FINE;
+    if (m.skin.T !== T) { m.skin.geo.dispose(); m.skin = makeSkin(T); m.body.geometry = m.skin.geo; }
+    const S = m.skin;
+    S.body = b; b.skinS = S; S.rho.fill(1); S.vel.fill(0); S.inf = 0; S.fresh = true;
+    S.ox = S.oy = S.oz = S.ovx = S.ovy = S.ovz = 0;
+  }
+
   function poseBlob(b, m, faceAngle, dt) {
-    const sag = b.sag || 0.66;
-    const target = b.grounded ? sag : 1 + Math.min(0.28, Math.abs(b.vz) / 2000);
-    b.sqv += ((target - b.sq) * 240 - b.sqv * 9) * dt;
-    b.sq = clamp(b.sq + b.sqv * dt, 0.45, 1.4);
-    const sq = b.sq, wide = 1 / Math.sqrt(sq);
-    const cy = b.z - b.r * (1 - sq);
-    m.group.position.set(b.x, cy, b.y);
-    m.group.scale.set(b.r * wide, b.r * sq, b.r * wide);
+    if (m.skin.body !== b) attachSkin(m, b);
+    const S = m.skin;
+    stepSkin(S, b, dt);
+    writeSkin(S);
+    m.group.position.set(S.cx, S.cz, S.cy);
+    m.group.scale.setScalar(b.r);
     m.face.rotation.y = -faceAngle;
+    // Eyes ride on the goo: they move in and out with the skin in front.
+    const fx = Math.cos(faceAngle), fy = Math.sin(faceAngle);
+    const front = skinReach(S, fx * 0.9, fy * 0.9, 0.42);
+    m.face.position.set(fx * (front - 1) * 0.6, (skinReach(S, 0, 0, 1) - 1) * 0.5, fy * (front - 1) * 0.6);
+    m.face.scale.setScalar(clamp(0.7 + front * 0.3, 0.8, 1.3));
     const u = m.mat.userData.u;
-    u.uCenter.value.set(b.x, cy, b.y);
-    u.uBase.value = b.z - b.r;
+    u.uCenter.value.set(S.cx, S.cz, S.cy);
     u.uRadius.value = b.r;
-    u.uTime.value = blobTime;
-    u.uSpread.value = 0.4 * clamp(1.6 - sq, 0, 1.2);
-    u.uWobble.value = 0.015 + Math.min(0.06, Math.abs(b.sqv) * 0.012);
-    const cs = b.contacts.length > MAX_PLANES ? [...b.contacts].sort((p, q) => q.comp - p.comp).slice(0, MAX_PLANES) : b.contacts;
-    let squish = 0;
-    cs.forEach((c, i) => { u.uPlanes.value[i].set(c.nx, c.nu, c.nz, c.w); squish += c.comp; });
-    u.uPlaneCount.value = cs.length;
     let ns = 0;
     for (const o of obstaclesNear(b.x, b.y, b.r * 1.5)) {
-      if (ns >= MAX_SOLIDS || o.h < b.z - b.r * 1.2) continue;
+      if (ns >= MAX_SOLIDS || o.h < b.z - b.r * 1.2 || !flowsThrough(b, o)) continue;
       if (obstacleSurface3(o, b.x, b.y, b.z).d > b.r * 1.5) continue;
-      const through = flowsThrough(b, o);
-      // Resting on a sloped top: the contact planes already shape the goo, and the flat-topped
-      // shader solid would fold it into a weird sheet, so skip it.
-      if (!o.hw && !through) {
-        let top = 0;
-        for (const p of o.solid) top = Math.max(top, partTop(p, b.x, b.y));
-        if (top > 0 && b.z > top) continue;
-      }
-      if (!o.hw) u.uSolidA.value[ns].set(o.x, o.y, 0, 0), u.uSolidB.value[ns].set(through ? o.flowR : o.shR, o.h, 0, 0);
+      if (!o.hw) u.uSolidA.value[ns].set(o.x, o.y, 0, 0), u.uSolidB.value[ns].set(o.flowR, o.h, 0, 0);
       else u.uSolidA.value[ns].set(o.x, o.y, o.hw, o.hh), u.uSolidB.value[ns].set(0, o.h, 0, 0);
       ns++;
     }
     u.uSolidCount.value = ns;
-    squish += (b.flowSquish || 0) * 0.6;
-    const bulge = Math.min(0.3, (squish / b.r) * 0.5);
-    u.uBulge.value = bulge;
-    m.face.scale.setScalar(1 + bulge);
   }
 
   function removeBlob(m) {
     scene.remove(m.group);
     m.mat.dispose();
+    m.skin.geo.dispose();
   }
 
   // HP bars are sprites so they always face the camera.
@@ -906,10 +1060,8 @@ uniform float uPhase;`)
   const PHYS = { gravity: 1700, groundK: 11000, groundDamp: 9, contactK: 9000, contactDamp: 6, wallK: 14000, wallDamp: 10, step: 1 / 120 };
 
   function newBody(x, y, r) {
-    return { x, y, z: r, vx: 0, vy: 0, vz: 0, r, m: r * r, contacts: [], grounded: false, desX: 0, desY: 0, accel: 8, sq: 1, sqv: 0 };
+    return { x, y, z: r, vx: 0, vy: 0, vz: 0, r, m: r * r, touching: [], grounded: false, desX: 0, desY: 0, accel: 8 };
   }
-
-  function addContact(b, nx, nu, nz, w, comp) { b.contacts.push({ nx, nu, nz, w, comp }); }
 
   // Surfaces flatter than this (normal's up component; 0.57 ≈ 55° slope) hold blobs in place.
   // Only steeper surfaces make them slide off.
@@ -935,9 +1087,6 @@ uniform float uPhase;`)
       if (nz > 0.5) { b.grounded = true; b.vz -= b.vz * Math.min(1, PHYS.groundDamp * h) * nz; }
       if (pen > maxPen) { const c = pen - maxPen; b.x += nx * c; b.y += ny * c; b.z += nz * c; }
     }
-    const comp = Math.min(pen, maxPen);
-    if (nz > 0.5) addContact(b, nx, nz, ny, nx * b.x + nz * b.z + ny * b.y - (b.r - comp), comp);
-    else b.flowSquish = (b.flowSquish || 0) + comp;
     return pen;
   }
 
@@ -946,8 +1095,7 @@ uniform float uPhase;`)
 
   function physicsStep(bodies, h, onTouch) {
     for (const b of bodies) {
-      b.contacts.length = 0;
-      b.flowSquish = 0;
+      b.touching.length = 0;
       b.grounded = false;
       b.vz -= PHYS.gravity * h;
       const pen = b.r - b.z;
@@ -956,7 +1104,6 @@ uniform float uPhase;`)
         b.vz += (PHYS.groundK * pen / b.r) * h;
         b.vz -= b.vz * Math.min(1, PHYS.groundDamp * h);
         if (pen > b.r * 0.6) { b.z = b.r * 0.4; b.vz = Math.max(0, b.vz); }
-        addContact(b, 0, 1, 0, 0, Math.min(pen, b.r * 0.6));
       }
       for (const o of obstaclesNear(b.x, b.y, b.r)) {
         if (flowsThrough(b, o)) continue;
@@ -1008,9 +1155,8 @@ uniform float uPhase;`)
         }
         if (nz > 0.5) a.grounded = true;
         if (nz < -0.5) b.grounded = true;
-        const ca = p * wa, cb = p * wb;
-        addContact(a, nx, nz, ny, nx * a.x + nz * a.z + ny * a.y - (a.r - ca), ca);
-        addContact(b, -nx, -nz, -ny, -(nx * b.x + nz * b.z + ny * b.y) - (b.r - cb), cb);
+        a.touching.push({ o: b, pen: p, share: wb });
+        b.touching.push({ o: a, pen: p, share: wa });
       }
     }
 
@@ -1225,6 +1371,7 @@ uniform float uPhase;`)
 
   function newPlayer() {
     return Object.assign(newBody(CX, CY, 18), {
+      fineSkin: true, // the player grows, so always use the detailed skin
       baseR: 18, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
       fireDelay: 0.45, fireTimer: 0, dmg: 10, dmgMult: 1, shots: 1, pierce: 0,
       magnet: 90, juiceMult: 1, dmgTaken: 1, regen: 0, aura: 0, splash: 0, vamp: 0.5, jump: 560, stompMult: 1,
@@ -2125,7 +2272,6 @@ uniform float uPhase;`)
   // ---------- Render ----------
   function render(dt) {
     for (const c of clouds) if ((c.position.x += dt * 12) > 6500) c.position.x -= 13000;
-    blobTime += dt;
 
     if (state) {
       const zoom = (1 + (player.r - player.baseR) / 70) * cam.zoom; // zoom out as you grow
