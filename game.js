@@ -1093,6 +1093,12 @@ uniform float uRadius;`)
   puddleMesh.frustumCulled = false;
   puddleMesh.renderOrder = 1;
   scene.add(puddleMesh);
+  // Depth-only copy drawn first, so where puddles overlap only the top surface of goo shows
+  // (instead of see-through layers stacking up) and they look like one pool.
+  const puddleDepth = new THREE.Mesh(puddleGeo, new THREE.MeshBasicMaterial({ colorWrite: false }));
+  puddleDepth.frustumCulled = false;
+  puddleDepth.renderOrder = 1;
+  scene.add(puddleDepth);
 
   // Top of whatever is under (x, y) that's no higher than z (so goo under a mushroom cap stays on the ground).
   function floorBelow(x, y, z) {
@@ -1114,7 +1120,7 @@ uniform float uRadius;`)
     return f;
   }
   // Radius of a puddle point: spokes are cut short where the goo runs into something.
-  const pudR = (p, i) => p.r * PUD.u[i] * p.g.spread * p.g.lump[PUD.seg[i]] * p.g.lim[PUD.seg[i]];
+  const pudR = (p, i) => p.r * (p.size ?? 1) * PUD.u[i] * p.g.spread * p.g.lump[PUD.seg[i]] * p.g.lim[PUD.seg[i]];
   // Each spoke's floor is sampled this many times on the way out (and reused as the puddle spreads).
   const PUD_SAMPLES = PUD_NR * 3, PUD_OVER = 1.15;
   // Ground height under every point at the puddle's current size, from the floor sampled along its spoke.
@@ -1201,7 +1207,7 @@ uniform float uRadius;`)
     // The ground under each point changes while it's still spreading out.
     if (g.spread !== g.baseSpread) pudBase(p);
     // Blobs push the goo out of their way; what they push aside bulges up around them.
-    const Rp = p.r * g.spread * 1.15;
+    const Rp = p.r * (p.size ?? 1) * g.spread * 1.15;
     for (const b of blobs) {
       if (b.dead || Math.abs(b.x - p.x) > Rp + b.r || Math.abs(b.y - p.y) > Rp + b.r) continue;
       let pushed = 0, rim = 0;
@@ -1229,21 +1235,47 @@ uniform float uRadius;`)
     }
   }
 
-  const _pudCol = new THREE.Color();
+  // Rough height of puddle q's goo surface at (x, y) from its resting shape, or -1 if outside it.
+  function pudTopAt(q, x, y) {
+    const R = q.r * (q.size ?? 1) * q.g.spread, d2 = ((x - q.x) ** 2 + (y - q.y) ** 2) / (R * R);
+    if (d2 >= 1) return -1;
+    return q.g.level + 0.6 + Math.pow(1 - d2, 0.35) * q.g.thick * Math.min(1, q.life / 0.6);
+  }
+  const _pudCol = new THREE.Color(), _pudNear = [];
   function drawPuddles(puddles) {
     const pos = puddleGeo.attributes.position.array, nor = puddleGeo.attributes.normal.array, col = puddleGeo.attributes.color.array;
     const { u, ang, seg, rest, tris } = PUD;
+    for (const p of puddles) if (!p.g) initPuddle(p);
     let np = 0;
     for (const p of puddles) {
       if (np >= PUD_MAX) break;
-      if (!p.g) initPuddle(p);
       const g = p.g, dry = Math.min(1, p.life / 0.6), o = np * PUD_NV;
       _pudCol.set(p.color);
+      // Overlapping puddles of the same goo on the same floor merge into one pool.
+      const Rp = p.r * (p.size ?? 1) * g.spread * 1.15;
+      _pudNear.length = 0;
+      for (const q of puddles) {
+        if (q === p || q.color !== p.color || q.hostile !== p.hostile || Math.abs(q.g.level - g.level) > 4) continue;
+        const Rq = q.r * (q.size ?? 1) * q.g.spread;
+        if ((q.x - p.x) ** 2 + (q.y - p.y) ** 2 < (Rp + Rq) ** 2) _pudNear.push(q);
+      }
       for (let i = 0; i < PUD_NV; i++) {
         const R = pudR(p, i), j = (o + i) * 3;
-        pos[j] = p.x + Math.cos(ang[i]) * R;
-        pos[j + 1] = g.base[i] + 0.6 + Math.max(0, rest[i] * g.thick + g.h[i]) * dry;
-        pos[j + 2] = p.y + Math.sin(ang[i]) * R;
+        const x = p.x + Math.cos(ang[i]) * R, y = p.y + Math.sin(ang[i]) * R;
+        let top = g.base[i] + 0.6 + Math.max(0, rest[i] * g.thick + g.h[i]) * dry;
+        // Where the other goo is higher, tuck this surface just under it (hidden); where this one
+        // is higher, swell it a little near the seam so the two blend into each other smoothly.
+        let sunk = false, fill = 0;
+        for (const q of _pudNear) {
+          const b = pudTopAt(q, x, y);
+          if (b < 0) continue;
+          if (b > top) { top = b - 1.5; sunk = true; break; }
+          const k = Math.min(g.thick, q.g.thick) * 0.6, w = Math.max(0, k - (top - b)) / k;
+          fill = Math.max(fill, w * w * k * 0.25);
+        }
+        pos[j] = x;
+        pos[j + 1] = sunk ? top : top + fill;
+        pos[j + 2] = y;
         nor[j] = nor[j + 1] = nor[j + 2] = 0;
         col[j] = _pudCol.r; col[j + 1] = _pudCol.g; col[j + 2] = _pudCol.b;
       }
@@ -2235,7 +2267,7 @@ uniform float uRadius;`)
     player.trailTimer -= dt;
     if (player.trail > 0 && player.trailTimer <= 0 && player.grounded && Math.hypot(player.vx, player.vy) > 60) {
       player.trailTimer = 0.15;
-      state.puddles.push({ x: player.x, y: player.y, z: player.z - player.r, r: 20 + player.r * 0.5, life: 1.8, maxLife: 1.8, dps: player.trail * player.dmgMult, slow: 0, color: "#b6ff3d" });
+      state.puddles.push({ x: player.x, y: player.y, z: player.z - player.r, r: 20 + player.r * 0.5, life: 1.8, maxLife: 1.8, dps: player.trail * player.dmgMult, slow: 0, color: "#b6ff3d", trail: true });
     }
 
     // Puddles hurt (and maybe slow) blobs standing in them.
@@ -2243,16 +2275,18 @@ uniform float uRadius;`)
     const gooBlobs = [player, ...state.enemies];
     for (const p of state.puddles) {
       p.life -= dt;
+      // Old toxic trail goo slowly shrinks away, so the end of the trail tapers off.
+      if (p.trail) p.size = clamp((p.life / p.maxLife) * 1.6, 0, 1);
       stepPuddle(p, dt, gooBlobs);
       if (p.hostile) {
-        if (player.z - player.r < 10 && Math.hypot(player.x - p.x, player.y - p.y) < p.r + player.r * 0.5) {
+        if (player.z - player.r < 10 && Math.hypot(player.x - p.x, player.y - p.y) < p.r * (p.size ?? 1) + player.r * 0.5) {
           player.slowT = 0.2;
           hurtPlayer(p.dps * 0.5);
         }
         continue;
       }
       for (const e of state.enemies) {
-        if (e.dead || e.z > e.r * 1.6 || Math.hypot(e.x - p.x, e.y - p.y) > p.r + e.r * 0.5) continue;
+        if (e.dead || e.z > e.r * 1.6 || Math.hypot(e.x - p.x, e.y - p.y) > p.r * (p.size ?? 1) + e.r * 0.5) continue;
         damageEnemy(e, p.dps * dt);
         if (p.slow) slowEnemy(e, p.slow, 0.2);
       }
