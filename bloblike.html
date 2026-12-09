@@ -1061,11 +1061,12 @@ uniform float uRadius;`)
     m.skin.geo.dispose();
   }
 
-  // HP bars are sprites so they always face the camera.
+  // HP bars are sprites so they always face the camera. Both halves are "transparent" so they're
+  // drawn after the see-through blobs (not under them), and never hidden by anything in front.
   function makeHpBar() {
-    const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#000000", opacity: 0.6, transparent: true, depthTest: false }));
-    const fg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#ff4b4b", depthTest: false }));
-    bg.center.set(0, 0.5); fg.center.set(0, 0.5);
+    const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#000000", opacity: 0.6, transparent: true, depthTest: false, depthWrite: false }));
+    const fg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#ff4b4b", transparent: true, depthTest: false, depthWrite: false }));
+    bg.frustumCulled = fg.frustumCulled = false;
     bg.renderOrder = 10; fg.renderOrder = 11;
     bg.visible = fg.visible = false;
     scene.add(bg, fg);
@@ -2309,12 +2310,16 @@ uniform float uRadius;`)
         else e.mesh.mat.emissive.set(e.color).multiplyScalar(0.25);
         const show = e.boss || e.hp < e.maxHp;
         const { bg, fg } = e.hpBar;
-        bg.visible = fg.visible = show;
+        const frac = clamp(e.hp / e.maxHp, 0, 1);
+        bg.visible = show; fg.visible = show && frac > 0;
         if (show) {
+          // Centered over the blob on screen (whichever way the camera faces); the red part
+          // starts at the bar's left edge.
           const w = e.r * 2, top = e.z + e.r + 14;
           const th = e.boss ? 12 : 5;
-          bg.position.set(e.x - e.r, top, e.y); bg.scale.set(w, th, 1);
-          fg.position.set(e.x - e.r, top, e.y); fg.scale.set(w * clamp(e.hp / e.maxHp, 0, 1), th, 1);
+          bg.position.set(e.x, top, e.y); bg.scale.set(w, th, 1);
+          fg.position.set(e.x, top, e.y); fg.scale.set(w * Math.max(frac, 1e-3), th, 1);
+          fg.center.set(0.5 / Math.max(frac, 1e-3), 0.5);
         }
       }
 
