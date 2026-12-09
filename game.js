@@ -2021,7 +2021,8 @@ uniform float uRadius;`)
     for (const b of state.bullets) {
       if (player.homing > 0) {
         // Seeker Goo locks onto one blob and keeps chasing it until it hits it or the blob dies.
-        const reachable = (e) => !e.dead && !b.hit.has(e) && Math.abs(b.h - e.z) < b.r + e.r;
+        // Seekers can lock on to blobs below them (e.g. when fired mid-air) and dive down to them.
+        const reachable = (e) => !e.dead && !b.hit.has(e);
         if (b.target && !reachable(b.target)) b.target = null;
         if (!b.target) {
           let bd = POWER.homing(player.homing).range;
@@ -2041,6 +2042,9 @@ uniform float uRadius;`)
           const rate = Math.max(POWER.homing(player.homing).turn, (2 * sp) / Math.max(1, dist(b, t)));
           const turn = clamp(diff, -rate * dt, rate * dt);
           b.vx = Math.cos(cur + turn) * sp; b.vy = Math.sin(cur + turn) * sp;
+          // Match the target's height by the time it gets there.
+          const arrive = Math.max(dt, dist(b, t) / sp);
+          b.h += clamp((t.z - b.h) / arrive, -sp, sp) * dt;
         }
       }
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
