@@ -1726,7 +1726,7 @@ uniform float uRadius;`)
     player.totalJuice += v;
     player.hp = Math.min(player.maxHp, player.hp + player.vamp);
     // Grow with total juice absorbed (diminishing returns so you don't fill the screen).
-    // Your body stops growing at MAX_R, but the Size number keeps counting up.
+    // Your body (and the Size number) stops growing at MAX_R.
     player.size = player.baseR + Math.sqrt(player.totalJuice) * 1.6;
     player.r = Math.min(MAX_R, player.size);
     player.m = player.r * player.r;
@@ -2218,7 +2218,7 @@ uniform float uRadius;`)
       $("boss-text").textContent = `${boss.type === "finalBoss" ? "Final Boss" : "Boss"}  ${Math.ceil(Math.max(0, boss.hp))} / ${Math.ceil(boss.maxHp)}`;
     }
     const t = Math.floor(state.time);
-    $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>${DIFFICULTIES[difficulty].name} &middot; Squished: ${state.kills} &middot; Size: ${Math.round(player.size || player.r)}<br>Area: ${biomeAt(player.x, player.y)}` +
+    $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>${DIFFICULTIES[difficulty].name} &middot; Squished: ${state.kills} &middot; Size: ${Math.round(Math.min(MAX_R, player.size || player.r))}<br>Area: ${biomeAt(player.x, player.y)}` +
       (player.lives ? `<br>Extra lives: ${player.lives}` : "");
     for (const a of ABILITIES) {
       const l = player.upgrades[a.id] || 0, slot = abilitySlots[a.id];

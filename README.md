@@ -26,7 +26,7 @@ python3 build.py
 
 ## Features
 
-- **Juice and growth:** popped blobs drop juice. Absorbing it gives you XP and makes your blob bigger. Bigger blobs hit harder but move a little slower. Your body stops growing at size 100, but the Size counter keeps going up.
+- **Juice and growth:** popped blobs drop juice. Absorbing it gives you XP and makes your blob bigger. Bigger blobs hit harder but move a little slower. Your blob stops growing at size 100.
 - **Waves:** difficulty goes up every 30 seconds, and new enemy types appear as you go:
   - 🔴 **Slime**: a basic chaser
   - 🟡 **Zippy**: small and fast
