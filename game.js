@@ -1313,7 +1313,8 @@ uniform float uRadius;`)
       vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
       r: (5 + player.r * 0.12) * (crit ? 1.3 : 1),
       dmg: player.dmg * player.dmgMult * (player.r / player.baseR) ** 0.5 * dmgScale * (crit ? 2 : 1),
-      pierce: player.pierce, bounces: player.bounces, crit, life: 1.4, hit: new Set(), h: Math.max(12, player.z),
+      // Goo flies just above whatever you're standing on, so shots fired mid-air pass over blobs below.
+      pierce: player.pierce, bounces: player.bounces, crit, life: 1.4, hit: new Set(), h: Math.max(12, player.z - player.r + 12),
     });
   }
 
@@ -2043,7 +2044,7 @@ uniform float uRadius;`)
         } else { b.life = 0; splat(b.x, b.y, b.h, "#b5ffc5", 4); continue; }
       }
       for (const e of state.enemies) {
-        if (e.dead || b.hit.has(e) || dist(b, e) > b.r + e.r) continue;
+        if (e.dead || b.hit.has(e) || dist(b, e) > b.r + e.r || Math.abs(b.h - e.z) > b.r + e.r) continue;
         b.hit.add(e);
         damageEnemy(e, b.dmg);
         if (player.sticky > 0) slowEnemy(e, player.sticky, 1.5);
@@ -2054,7 +2055,7 @@ uniform float uRadius;`)
         splat(b.x, b.y, b.h, "#7dff9a", 4);
         if (player.splash > 0) {
           for (const o of state.enemies) {
-            if (o !== e && !o.dead && dist(o, b) < 60 + o.r) damageEnemy(o, b.dmg * player.splash);
+            if (o !== e && !o.dead && dist(o, b) < 60 + o.r && Math.abs(b.h - o.z) < 60 + o.r) damageEnemy(o, b.dmg * player.splash);
           }
         }
         if (b.pierce-- <= 0) { b.life = 0; break; }
