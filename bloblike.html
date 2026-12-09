@@ -1468,7 +1468,7 @@ uniform float uRadius;`)
   // Flat filled disc showing a black hole's pull radius (just a marker, not goo).
   const discGeo = new THREE.CircleGeometry(1, 48);
   discGeo.rotateX(-Math.PI / 2);
-  const holeDiscPool = makePool(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }), 10, false, discGeo);
+  const holeDiscPool = makePool(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }), 10, false, discGeo);
   // Lightning: each jagged segment is a thin glowing box stretched between two points.
   const boltGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
   const boltPool = makePool(new THREE.MeshBasicMaterial({ color: "#ffffff" }), 400, false, boltGeo);
