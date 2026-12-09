@@ -1510,7 +1510,7 @@ uniform float uRadius;`)
       r: (5 + player.r * 0.12) * (crit ? 1.3 : 1),
       dmg: player.dmg * player.dmgMult * (player.r / player.baseR) ** 0.5 * dmgScale * (crit ? 2 : 1),
       // Goo flies just above whatever you're standing on, so shots fired mid-air pass over blobs below.
-      pierce: player.pierce, bounces: player.bounces, crit, life: 1.4, hit: new Set(), h: Math.max(12, player.z - player.r + 12),
+      pierce: player.pierce, bounces: player.bounces, crit, life: 10, hit: new Set(), h: Math.max(12, player.z - player.r + 12),
     });
   }
 
@@ -2257,7 +2257,8 @@ uniform float uRadius;`)
         if (b.pierce-- <= 0) { b.life = 0; break; }
       }
     }
-    state.bullets = state.bullets.filter((b) => b.life > 0);
+    // Goo flies for a long time (so Seeker Goo can keep hunting), but is dropped once it's as far away as blobs ever get.
+    state.bullets = state.bullets.filter((b) => b.life > 0 && dist(b, player) < 2200);
 
     for (const e of state.enemies) if (!e.dead && dist(e, player) > 2200) { e.dead = e.gone = true; }
     for (const e of state.enemies) if (e.dead) destroyEnemy(e);
