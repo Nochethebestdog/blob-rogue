@@ -43,6 +43,11 @@ button:disabled { opacity: 0.6; cursor: default; }
 .choice .name { font-size: 20px; font-weight: bold; color: #7dff9a; margin: 6px 0; }
 .choice .desc { font-size: 14px; }
 .choice .lvl { font-size: 12px; opacity: 0.7; margin-top: 6px; }
+.choice .stats, #tooltip .stats { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; text-align: left; }
+.choice .stats td, #tooltip .stats td { padding: 1px 0; }
+.choice .stats td:last-child, #tooltip .stats td:last-child { text-align: right; white-space: nowrap; }
+.choice .stats .new { color: #7dff9a; font-weight: bold; }
+.choice .stats .same { opacity: 0.55; }
 #final-stats { font-size: 18px; line-height: 1.6; }
 .choice.tier-common { border-color: #cfd8dc; background: #24282a; }
 .choice.tier-common .name { color: #e6eef1; }
@@ -1298,6 +1303,29 @@ uniform float uRadius;`)
     epic: { name: "Epic", weight: 0.12 },
     legendary: { name: "Legendary", weight: 0.05 },
   };
+  // Numbers for each level of the powers and abilities. The game uses these, and the level-up
+  // cards list them so you can see exactly what the next level adds.
+  const POWER = {
+    lightning: (l) => ({ dmg: 25 + 15 * (l - 1), hits: 3 + l, every: Math.max(0.6, 2.2 - 0.4 * (l - 1)) }),
+    meteor: (l) => ({ dmg: 45 * l, blast: 110 + 30 * l, every: Math.max(1.4, 4 - 0.8 * (l - 1)), goo: 10 * l }),
+    frost: (l) => ({ dmg: 15 * l, reach: 220 + 50 * l, freeze: 1.5 + 0.75 * l }),
+    blackhole: (l) => ({ dps: 20 * l, size: 180 + 40 * l, pull: 500 + 150 * l, lasts: 2.5 + 0.75 * l }),
+    dash: (l) => ({ dmg: 20 * (1 + 0.5 * (l - 1)) }),
+    pound: (l) => ({ dmg: 35 * (1 + 0.5 * (l - 1)), reach: 140 + 40 * l }),
+    nova: (l) => ({ globs: 12 + 5 * l, power: 0.9 + 0.3 * l }),
+    puddle: (l) => ({ size: 90 + 25 * l, lasts: 4 + l, dps: 12 * l }),
+  };
+  // [label, value(level)] rows shown on level-up cards.
+  const POWER_STATS = {
+    lightning: [["Damage", (l) => POWER.lightning(l).dmg], ["Blobs hit", (l) => POWER.lightning(l).hits], ["Every", (l) => POWER.lightning(l).every.toFixed(1) + "s"]],
+    meteor: [["Damage", (l) => POWER.meteor(l).dmg], ["Blast size", (l) => POWER.meteor(l).blast], ["Every", (l) => POWER.meteor(l).every.toFixed(1) + "s"], ["Goo pool DPS", (l) => POWER.meteor(l).goo]],
+    frost: [["Damage", (l) => POWER.frost(l).dmg], ["Reach", (l) => POWER.frost(l).reach], ["Freeze", (l) => POWER.frost(l).freeze.toFixed(2).replace(/0$/, "") + "s"]],
+    blackhole: [["Crush DPS", (l) => POWER.blackhole(l).dps], ["Size", (l) => POWER.blackhole(l).size], ["Pull", (l) => POWER.blackhole(l).pull], ["Lasts", (l) => POWER.blackhole(l).lasts.toFixed(2).replace(/0$/, "") + "s"]],
+    dash: [["Damage", (l) => POWER.dash(l).dmg], ["Cooldown", (l) => ABILITIES[0].cd(l).toFixed(1) + "s"]],
+    pound: [["Damage", (l) => POWER.pound(l).dmg.toFixed(1).replace(/\.0$/, "")], ["Shockwave size", (l) => POWER.pound(l).reach], ["Cooldown", (l) => ABILITIES[1].cd(l) + "s"]],
+    nova: [["Globs", (l) => POWER.nova(l).globs], ["Glob damage", (l) => Math.round(POWER.nova(l).power * 100) + "%"], ["Cooldown", (l) => ABILITIES[2].cd(l).toFixed(2).replace(/0$/, "") + "s"]],
+    puddle: [["Size", (l) => POWER.puddle(l).size], ["Lasts", (l) => POWER.puddle(l).lasts + "s"], ["Melt DPS", (l) => POWER.puddle(l).dps], ["Cooldown", (l) => ABILITIES[3].cd(l) + "s"]],
+  };
   const UPGRADES = [
     { id: "hp", tier: "common", name: "Thicker Goo", desc: "+25 max HP and heal 25", max: 10, apply: (p) => { p.maxHp += 25; p.hp += 25; } },
     { id: "dmg", tier: "uncommon", name: "Acidic Spit", desc: "+25% goo damage", max: 10, apply: (p) => (p.dmgMult += 0.25) },
@@ -1516,20 +1544,20 @@ uniform float uRadius;`)
       let dx = player.desX, dy = player.desY;
       if (Math.hypot(dx, dy) < 1) { dx = aim.x - player.x; dy = aim.y - player.y; }
       const L = Math.hypot(dx, dy) || 1;
-      player.dash = { t: 0.22, dx: dx / L, dy: dy / L, hit: new Set(), dmg: 20 * (1 + 0.5 * (l - 1)) };
+      player.dash = { t: 0.22, dx: dx / L, dy: dy / L, hit: new Set(), dmg: POWER.dash(l).dmg };
       player.invuln = Math.max(player.invuln, 0.35);
     } else if (id === "pound") {
       if (player.pound) return;
       player.pound = { phase: player.grounded ? "rise" : "fall", t: 0.22, l };
       if (player.grounded) player.vz = 650;
     } else if (id === "nova") {
-      const n = 12 + 5 * l;
+      const { globs: n, power } = POWER.nova(l);
       const off = rand(0, Math.PI * 2);
-      for (let i = 0; i < n; i++) fireBullet(off + (i / n) * Math.PI * 2, 0.9 + 0.3 * l);
+      for (let i = 0; i < n; i++) fireBullet(off + (i / n) * Math.PI * 2, power);
       splat(player.x, player.y, player.z, "#b5ffc5", 12);
     } else if (id === "puddle") {
-      const life = 4 + l;
-      state.puddles.push({ x: player.x, y: player.y, r: 90 + 25 * l, life, maxLife: life, dps: 12 * l * player.dmgMult, slow: 0.5, color: "#3dff8b" });
+      const P = POWER.puddle(l);
+      state.puddles.push({ x: player.x, y: player.y, r: P.size, life: P.lasts, maxLife: P.lasts, dps: P.dps * player.dmgMult, slow: 0.5, color: "#3dff8b" });
     }
     player.cd[id] = ABILITIES.find((a) => a.id === id).cd(l) * player.cdMult;
   }
@@ -1562,16 +1590,16 @@ uniform float uRadius;`)
       if (target) {
         // Strike from the sky onto the first blob, then hop between blobs.
         addBolt({ x: target.x + rand(-40, 40), y: target.y + rand(-40, 40), h: 900 }, { x: target.x, y: target.y, h: target.z });
-        for (let i = 0; i < 3 + l && target; i++) {
+        for (let i = 0; i < POWER.lightning(l).hits && target; i++) {
           if (i > 0) addBolt(from, { x: target.x, y: target.y, h: target.z });
           hit.add(target);
-          damageEnemy(target, (25 + 15 * (l - 1)) * dm);
+          damageEnemy(target, POWER.lightning(l).dmg * dm);
           splat(target.x, target.y, target.z, "#fff36b", 6);
           from = { x: target.x, y: target.y, h: target.z };
           target = nearestEnemies(target.x, target.y, 300, hit)[0];
         }
         state.shake = Math.max(state.shake, 4);
-        T.lightning = Math.max(0.6, 2.2 - 0.4 * (l - 1));
+        T.lightning = POWER.lightning(l).every;
       }
     }
 
@@ -1580,40 +1608,40 @@ uniform float uRadius;`)
       if (near.length) {
         const e = near[Math.floor(Math.random() * Math.min(near.length, 6))];
         state.meteors.push({ x: e.x + rand(-30, 30), y: e.y + rand(-30, 30), h: 1100, vh: -900, r: 22 + 6 * l, l });
-        T.meteor = Math.max(1.4, 4 - 0.8 * (l - 1));
+        T.meteor = POWER.meteor(l).every;
       }
     }
     for (const m of state.meteors) {
       m.vh -= 1400 * dt; m.h += m.vh * dt;
       if (m.h <= m.r * 0.5) {
         m.done = true;
-        shockwave(m.x, m.y, 110 + 30 * m.l, 45 * m.l * dm, 260, "#7dff9a");
+        shockwave(m.x, m.y, POWER.meteor(m.l).blast, POWER.meteor(m.l).dmg * dm, 260, "#7dff9a");
         splat(m.x, m.y, 10, "#7dff9a", 18);
-        state.puddles.push({ x: m.x, y: m.y, r: 60 + 15 * m.l, life: 2.5, maxLife: 2.5, dps: 10 * m.l * dm, slow: 0.3, color: "#3dff8b" });
+        state.puddles.push({ x: m.x, y: m.y, r: 60 + 15 * m.l, life: 2.5, maxLife: 2.5, dps: POWER.meteor(m.l).goo * dm, slow: 0.3, color: "#3dff8b" });
         state.shake = Math.max(state.shake, 8);
       }
     }
     state.meteors = state.meteors.filter((m) => !m.done);
 
     if (U.frost && T.frost <= 0) {
-      const l = U.frost, R = 220 + 50 * l;
+      const l = U.frost, R = POWER.frost(l).reach;
       state.rings.push({ x: player.x, y: player.y, r: 10, maxR: R, life: 0.4, maxLife: 0.4, color: "#9be7ff" });
       for (const e of state.enemies) {
         if (e.dead || Math.hypot(e.x - player.x, e.y - player.y) > R + e.r) continue;
-        damageEnemy(e, 15 * l * dm);
-        slowEnemy(e, 0.85, 1.5 + 0.75 * l);
+        damageEnemy(e, POWER.frost(l).dmg * dm);
+        slowEnemy(e, 0.85, POWER.frost(l).freeze);
         splat(e.x, e.y, e.z, "#d8f6ff", 4);
       }
       T.frost = 5;
     }
 
     if (U.blackhole && T.blackhole <= 0) {
-      const l = U.blackhole, life = 2.5 + 0.75 * l;
+      const l = U.blackhole, B = POWER.blackhole(l), life = B.lasts;
       // Opens at a random spot around you.
       const a = rand(0, Math.PI * 2), d = player.r + rand(80, 380);
       const hx = player.x + Math.cos(a) * d, hy = player.y + Math.sin(a) * d;
-      state.holes.push({ x: hx, y: hy, r: 180 + 40 * l, life, maxLife: life, pull: 500 + 150 * l, dps: 20 * l * dm });
-      state.puddles.push({ x: hx, y: hy, r: 180 + 40 * l, life, maxLife: life, dps: 0, slow: 0, color: "#6a2bb8" });
+      state.holes.push({ x: hx, y: hy, r: B.size, life, maxLife: life, pull: B.pull, dps: B.dps * dm });
+      state.puddles.push({ x: hx, y: hy, r: B.size, life, maxLife: life, dps: 0, slow: 0, color: "#6a2bb8" });
       T.blackhole = 7;
     }
     for (const h of state.holes) {
@@ -1926,13 +1954,25 @@ uniform float uRadius;`)
     currentChoices.forEach((u, i) => {
       const el = document.createElement("div");
       const lvl = player.upgrades[u.id] || 0;
-      const desc = typeof u.desc === "function" ? u.desc(lvl) : u.desc;
+      let desc = typeof u.desc === "function" ? u.desc(lvl) : u.desc;
+      if (POWER_STATS[u.id]) desc += powerStatsHtml(u.id, lvl);
       el.className = `choice tier-${u.tier}`;
       el.innerHTML = `<div class="key">[${i + 1}] ${"★".repeat(Object.keys(TIERS).indexOf(u.tier))}${u.tier === "common" ? "" : " "}${TIERS[u.tier].name.toUpperCase()}${u.ability ? " ABILITY" : ""}</div><div class="icon">${u.icon}</div><div class="name">${u.name}</div><div class="desc">${desc}</div><div class="lvl">Lv ${lvl} → ${lvl + 1}</div>`;
       el.onclick = () => pickUpgrade(i);
       box.appendChild(el);
     });
     $("levelup").classList.remove("hidden");
+  }
+
+  // "Damage 25 → 40" rows (just the values for a brand-new power), changes highlighted.
+  function powerStatsHtml(id, lvl) {
+    const rows = POWER_STATS[id].map(([label, f]) => {
+      const next = f(lvl + 1);
+      if (!lvl) return `<tr><td>${label}</td><td class="new">${next}</td></tr>`;
+      const now = f(lvl), up = String(now) !== String(next);
+      return `<tr${up ? "" : ' class="same"'}><td>${label}</td><td>${now}${up ? ` → <span class="new">${next}</span>` : ""}</td></tr>`;
+    });
+    return `<table class="stats">${rows.join("")}</table>`;
   }
 
   function pickUpgrade(i) {
@@ -2097,7 +2137,7 @@ uniform float uRadius;`)
     // Ground slam lands -> shockwave.
     if (player.pound && player.pound.phase === "fall" && player.grounded) {
       const l = player.pound.l;
-      shockwave(player.x, player.y, 140 + 40 * l + player.r, 35 * (1 + 0.5 * (l - 1)) * player.dmgMult * (player.r / player.baseR) ** 0.5, 520, "#7dff9a");
+      shockwave(player.x, player.y, POWER.pound(l).reach + player.r, POWER.pound(l).dmg * player.dmgMult * (player.r / player.baseR) ** 0.5, 520, "#7dff9a");
       splat(player.x, player.y, 5, "#7dff9a", 24);
       state.shake = Math.max(state.shake, 16);
       player.pound = null;
@@ -2398,9 +2438,10 @@ uniform float uRadius;`)
   }
 
   // Owned mutations (bottom left). Hover them while paused to read what they do.
-  function upgradeInfo(u) {
+  function upgradeInfo(u, lvl) {
     if (typeof u.desc !== "function") return u.desc;
-    return u.desc(0).replace(/^NEW ABILITY /, "Ability ");
+    const stats = POWER_STATS[u.id] ? `<table class="stats">${POWER_STATS[u.id].map(([label, f]) => `<tr><td>${label}</td><td>${f(lvl)}</td></tr>`).join("")}</table>` : "";
+    return u.desc(0).replace(/^NEW ABILITY /, "Ability ") + stats;
   }
   function renderUpgradeIcons() {
     const box = $("upgrade-icons");
@@ -2417,7 +2458,7 @@ uniform float uRadius;`)
         const tip = $("tooltip");
         tip.className = "";
         tip.style.borderColor = getComputedStyle(el).borderColor;
-        tip.innerHTML = `<div class="tname">${u.icon} ${u.name}</div><div class="ttier">${TIERS[u.tier].name.toUpperCase()}${u.ability ? " ABILITY" : ""} &middot; Lv ${lvl} / ${u.max}</div>${upgradeInfo(u)}`;
+        tip.innerHTML = `<div class="tname">${u.icon} ${u.name}</div><div class="ttier">${TIERS[u.tier].name.toUpperCase()}${u.ability ? " ABILITY" : ""} &middot; Lv ${lvl} / ${u.max}</div>${upgradeInfo(u, lvl)}`;
         const r = el.getBoundingClientRect();
         tip.style.left = `${r.left}px`;
         tip.style.bottom = `${innerHeight - r.top + 8}px`;

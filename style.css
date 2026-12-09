@@ -36,6 +36,11 @@ button:disabled { opacity: 0.6; cursor: default; }
 .choice .name { font-size: 20px; font-weight: bold; color: #7dff9a; margin: 6px 0; }
 .choice .desc { font-size: 14px; }
 .choice .lvl { font-size: 12px; opacity: 0.7; margin-top: 6px; }
+.choice .stats, #tooltip .stats { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; text-align: left; }
+.choice .stats td, #tooltip .stats td { padding: 1px 0; }
+.choice .stats td:last-child, #tooltip .stats td:last-child { text-align: right; white-space: nowrap; }
+.choice .stats .new { color: #7dff9a; font-weight: bold; }
+.choice .stats .same { opacity: 0.55; }
 #final-stats { font-size: 18px; line-height: 1.6; }
 .choice.tier-common { border-color: #cfd8dc; background: #24282a; }
 .choice.tier-common .name { color: #e6eef1; }
