@@ -1319,7 +1319,7 @@ uniform float uRadius;`)
     lightning: (l) => ({ dmg: 25 + 15 * (l - 1), hits: 3 + l, every: Math.max(0.6, 2.2 - 0.4 * (l - 1)) }),
     meteor: (l) => ({ dmg: 45 * l, blast: 110 + 30 * l, every: Math.max(1.4, 4 - 0.8 * (l - 1)), goo: 10 * l }),
     frost: (l) => ({ dmg: 15 * l, reach: 220 + 50 * l, freeze: 1.5 + 0.75 * l }),
-    blackhole: (l) => ({ dps: 20 * l, size: 180 + 40 * l, pull: 500 + 150 * l, lasts: 2.5 + 0.75 * l }),
+    blackhole: (l) => ({ dps: 40 * l, size: 180 + 40 * l, pull: 500 + 150 * l, lasts: 2.5 + 0.75 * l }),
     dash: (l) => ({ dmg: 20 * (1 + 0.5 * (l - 1)) }),
     pound: (l) => ({ dmg: 35 * (1 + 0.5 * (l - 1)), reach: 140 + 40 * l }),
     nova: (l) => ({ globs: 12 + 5 * l, power: 0.9 + 0.3 * l }),
