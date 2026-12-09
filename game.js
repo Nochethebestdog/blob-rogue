@@ -720,17 +720,30 @@ uniform float uPhase;`)
 
   function addContact(b, nx, nu, nz, w, comp) { b.contacts.push({ nx, nu, nz, w, comp }); }
 
+  // Surfaces flatter than this (normal's up component; 0.57 ≈ 55° slope) hold blobs in place.
+  // Only steeper surfaces make them slide off.
+  const SLIDE_NZ = 0.57;
+
   // Spring a blob out of a surface along the 3D normal (nx, ny, nz) where nz is up.
   function pushFromSurface(b, nx, ny, nz, d, h) {
     const pen = b.r - d;
     if (pen <= 0) return 0;
     const a = (PHYS.wallK * pen / b.r) * h;
-    b.vx += nx * a; b.vy += ny * a; b.vz += nz * a;
-    const vn = b.vx * nx + b.vy * ny + b.vz * nz;
-    if (vn < 0) { const damp = vn * Math.min(1, PHYS.wallDamp * h); b.vx -= nx * damp; b.vy -= ny * damp; b.vz -= nz * damp; }
-    if (nz > 0.5) { b.grounded = true; b.vz -= b.vz * Math.min(1, PHYS.groundDamp * h) * nz; }
     const maxPen = b.r * 0.5;
-    if (pen > maxPen) { const c = pen - maxPen; b.x += nx * c; b.y += ny * c; b.z += nz * c; }
+    if (nz >= SLIDE_NZ) {
+      // Walkable slope: push straight up so the blob rests on it instead of sliding downhill.
+      b.vz += a;
+      if (b.vz < 0) b.vz -= b.vz * Math.min(1, PHYS.wallDamp * h);
+      b.grounded = true;
+      b.vz -= b.vz * Math.min(1, PHYS.groundDamp * h);
+      if (pen > maxPen) b.z += (pen - maxPen) / nz;
+    } else {
+      b.vx += nx * a; b.vy += ny * a; b.vz += nz * a;
+      const vn = b.vx * nx + b.vy * ny + b.vz * nz;
+      if (vn < 0) { const damp = vn * Math.min(1, PHYS.wallDamp * h); b.vx -= nx * damp; b.vy -= ny * damp; b.vz -= nz * damp; }
+      if (nz > 0.5) { b.grounded = true; b.vz -= b.vz * Math.min(1, PHYS.groundDamp * h) * nz; }
+      if (pen > maxPen) { const c = pen - maxPen; b.x += nx * c; b.y += ny * c; b.z += nz * c; }
+    }
     const comp = Math.min(pen, maxPen);
     if (nz > 0.5) addContact(b, nx, nz, ny, nx * b.x + nz * b.z + ny * b.y - (b.r - comp), comp);
     else b.flowSquish = (b.flowSquish || 0) + comp;
