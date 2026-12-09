@@ -1118,6 +1118,7 @@ uniform float uRadius;`)
     pound: (l) => ({ dmg: 35 * (1 + 0.5 * (l - 1)), reach: 140 + 40 * l }),
     nova: (l) => ({ globs: 12 + 5 * l, power: 0.9 + 0.3 * l }),
     puddle: (l) => ({ size: 90 + 25 * l, lasts: 4 + l, dps: 12 * l }),
+    homing: (l) => ({ range: 220 + 80 * l, turn: 3 * l }),
   };
   // [label, value(level)] rows shown on level-up cards.
   const POWER_STATS = {
@@ -1128,6 +1129,7 @@ uniform float uRadius;`)
     dash: [["Damage", (l) => POWER.dash(l).dmg], ["Cooldown", (l) => ABILITIES[0].cd(l).toFixed(1) + "s"]],
     pound: [["Damage", (l) => POWER.pound(l).dmg.toFixed(1).replace(/\.0$/, "")], ["Shockwave size", (l) => POWER.pound(l).reach], ["Cooldown", (l) => ABILITIES[1].cd(l) + "s"]],
     nova: [["Globs", (l) => POWER.nova(l).globs], ["Glob damage", (l) => Math.round(POWER.nova(l).power * 100) + "%"], ["Cooldown", (l) => ABILITIES[2].cd(l).toFixed(2).replace(/0$/, "") + "s"]],
+    homing: [["Lock-on range", (l) => POWER.homing(l).range], ["Turn speed", (l) => Math.round(POWER.homing(l).turn * 180 / Math.PI) + "°/s"]],
     puddle: [["Size", (l) => POWER.puddle(l).size], ["Lasts", (l) => POWER.puddle(l).lasts + "s"], ["Melt DPS", (l) => POWER.puddle(l).dps], ["Cooldown", (l) => ABILITIES[3].cd(l) + "s"]],
   };
   const UPGRADES = [
@@ -1146,7 +1148,7 @@ uniform float uRadius;`)
     { id: "spring", tier: "common", name: "Spring Goo", desc: "Jump 15% higher", max: 4, apply: (p) => (p.jump *= 1.15) },
     { id: "stomp", tier: "common", name: "Heavy Landing", desc: "+60% stomp damage", max: 5, apply: (p) => (p.stompMult += 0.6) },
     { id: "bounce", tier: "common", name: "Bouncy Goo", desc: "Goo ricochets off walls and rocks (+1 bounce)", max: 3, apply: (p) => (p.bounces += 1) },
-    { id: "homing", tier: "rare", name: "Seeker Goo", desc: "Goo curves toward nearby blobs", max: 3, apply: (p) => (p.homing += 1) },
+    { id: "homing", tier: "rare", name: "Seeker Goo", desc: "Each goo shot locks onto a nearby blob and chases it", max: 3, apply: (p) => (p.homing += 1) },
     { id: "luck", tier: "uncommon", name: "Luck", desc: "+10% luck: rarer mutations show up more often", max: 5, apply: (p) => (p.luck += 0.1) },
     { id: "sticky", tier: "common", name: "Sticky Goo", desc: "Goo slows blobs it hits (+15% slow)", max: 3, apply: (p) => (p.sticky += 0.15) },
     { id: "buddy", tier: "common", name: "Blob Buddy", desc: "+1 mini blob that orbits you and bonks enemies", max: 4, apply: (p) => (p.orbiters += 1) },
@@ -2022,7 +2024,7 @@ uniform float uRadius;`)
         const reachable = (e) => !e.dead && !b.hit.has(e) && Math.abs(b.h - e.z) < b.r + e.r;
         if (b.target && !reachable(b.target)) b.target = null;
         if (!b.target) {
-          let bd = 220 + 80 * player.homing;
+          let bd = POWER.homing(player.homing).range;
           for (const e of state.enemies) {
             if (!reachable(e)) continue;
             const d = dist(b, e);
@@ -2036,7 +2038,7 @@ uniform float uRadius;`)
           diff = Math.atan2(Math.sin(diff), Math.cos(diff));
           const sp = Math.hypot(b.vx, b.vy);
           // Turn tighter when close so it can't end up circling its target.
-          const rate = Math.max(player.homing * 3, (2 * sp) / Math.max(1, dist(b, t)));
+          const rate = Math.max(POWER.homing(player.homing).turn, (2 * sp) / Math.max(1, dist(b, t)));
           const turn = clamp(diff, -rate * dt, rate * dt);
           b.vx = Math.cos(cur + turn) * sp; b.vy = Math.sin(cur + turn) * sp;
         }
