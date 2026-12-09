@@ -868,8 +868,7 @@ uniform float uRadius;`)
       }
     }
     // Other blobs: the two goos meet at a shared curved wall, like soap bubbles. The smaller blob
-    // has more pressure, so it bulges into the bigger one; equal blobs meet flat. Heavier blobs
-    // get squished less (same split as the physics push).
+    // has more pressure, so it bulges into the bigger one (which flattens more); equal blobs meet flat.
     for (const c of b.touching) {
       const o = c.o, os = o.skinS, ox = os ? os.cx : o.x, oy = os ? os.cy : o.y, oz = os ? os.cz : o.z;
       let nx = ox - cx, ny = oy - cy, nz = oz - cz;
@@ -1197,8 +1196,11 @@ uniform float uRadius;`)
         }
         if (nz > 0.5) a.grounded = true;
         if (nz < -0.5) b.grounded = true;
-        a.touching.push({ o: b, pen: p, share: wb });
-        b.touching.push({ o: a, pen: p, share: wa });
+        // How the overlap is shared out visually (separate from the push above): like soap bubbles,
+        // the bigger blob flattens more and the smaller one bulges into it. Splitting it by mass
+        // instead left big blobs looking rigid against anything smaller.
+        a.touching.push({ o: b, pen: p, share: b.r / R });
+        b.touching.push({ o: a, pen: p, share: a.r / R });
       }
     }
 
@@ -2733,7 +2735,19 @@ uniform float uRadius;`)
 
   // ---------- Loop ----------
   let last = performance.now();
+  // TEMP FPS COUNTER (delete this block and the fpsTick() call in loop to remove it)
+  const fpsEl = document.createElement("div");
+  fpsEl.style.cssText = "position:fixed;bottom:8px;left:8px;z-index:9999;padding:2px 6px;background:rgba(0,0,0,.6);color:#7dff9a;font:bold 14px monospace;border-radius:4px;pointer-events:none";
+  document.body.appendChild(fpsEl);
+  let fpsFrames = 0, fpsStart = performance.now();
+  function fpsTick(now) {
+    fpsFrames++;
+    if (now - fpsStart >= 500) { fpsEl.textContent = `${Math.round((fpsFrames * 1000) / (now - fpsStart))} FPS`; fpsFrames = 0; fpsStart = now; }
+  }
+  // END TEMP FPS COUNTER
+
   function loop(now) {
+    fpsTick(now);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (state && state.mode !== "levelup") {
