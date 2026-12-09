@@ -865,7 +865,15 @@ uniform float uPhase;`)
     for (const o of obstaclesNear(b.x, b.y, b.r * 1.5)) {
       if (ns >= MAX_SOLIDS || o.h < b.z - b.r * 1.2) continue;
       if (obstacleSurface3(o, b.x, b.y, b.z).d > b.r * 1.5) continue;
-      if (!o.hw) u.uSolidA.value[ns].set(o.x, o.y, 0, 0), u.uSolidB.value[ns].set(flowsThrough(b, o) ? o.flowR : o.shR, o.h, 0, 0);
+      const through = flowsThrough(b, o);
+      // Resting on a sloped top: the contact planes already shape the goo, and the flat-topped
+      // shader solid would fold it into a weird sheet, so skip it.
+      if (!o.hw && !through) {
+        let top = 0;
+        for (const p of o.solid) top = Math.max(top, partTop(p, b.x, b.y));
+        if (top > 0 && b.z > top) continue;
+      }
+      if (!o.hw) u.uSolidA.value[ns].set(o.x, o.y, 0, 0), u.uSolidB.value[ns].set(through ? o.flowR : o.shR, o.h, 0, 0);
       else u.uSolidA.value[ns].set(o.x, o.y, o.hw, o.hh), u.uSolidB.value[ns].set(0, o.h, 0, 0);
       ns++;
     }
