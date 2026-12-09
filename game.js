@@ -1078,14 +1078,6 @@ uniform float uRadius;`)
   }
   const ringPool = makePool(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }), 64, false, ringGeo);
 
-  const auraReach = (r) => r * 1.5 + 16;
-  const auraRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.8, 1, 48),
-    new THREE.MeshBasicMaterial({ color: "#7dff9a", transparent: true, opacity: 0.35, side: THREE.DoubleSide })
-  );
-  auraRing.rotation.x = -Math.PI / 2;
-  auraRing.position.y = 2;
-  scene.add(auraRing);
 
   const playerMesh = makeBlob("#7dff9a");
 
@@ -1944,7 +1936,14 @@ uniform float uRadius;`)
         if (player.thorns > 0) damageEnemy(e, player.thorns * player.dmgMult);
       }
       e.stompHit = 0; e.touchPlayer = null;
-      if (player.aura > 0 && !e.dead && dist3(e, player) < e.r + auraReach(player.r)) damageEnemy(e, player.aura * dt);
+      // Acid Skin only burns blobs that are actually touching your goo.
+      if (player.aura > 0 && !e.dead && dist3(e, player) < e.r + player.r + 2) {
+        damageEnemy(e, player.aura * dt);
+        if (Math.random() < dt * 8) {
+          const k = player.r / (player.r + e.r);
+          splat(player.x + (e.x - player.x) * k, player.y + (e.y - player.y) * k, player.z + (e.z - player.z) * k, "#b6ff3d", 2);
+        }
+      }
     }
 
     // Dash: hurt every blob you plow through (once each).
@@ -2181,9 +2180,6 @@ uniform float uRadius;`)
       const aimAngle = Math.atan2(aim.y - player.y, aim.x - player.x);
       poseBlob(player, playerMesh, aimAngle, dt);
 
-      auraRing.visible = player.aura > 0;
-      auraRing.position.x = player.x; auraRing.position.z = player.y;
-      auraRing.scale.setScalar(auraReach(player.r));
 
       for (const e of state.enemies) {
         poseBlob(e, e.mesh, e.face, dt);
