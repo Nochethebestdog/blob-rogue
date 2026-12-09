@@ -1419,6 +1419,7 @@ uniform float uRadius;`)
     { id: "nova", label: "E", name: "Nova", cd: (l) => 5 - 0.75 * (l - 1) },
     { id: "puddle", label: "R", name: "Puddle", cd: (l) => 10 - 1.5 * (l - 1) },
   ];
+  const SLAM_LEAP = 100; // how high a Ground Slam from the ground leaps (no height bonus below this)
   const ABILITY_KEYS = { shift: "dash", q: "pound", e: "nova", r: "puddle" };
 
   // ---------- Enemy types ----------
@@ -1582,7 +1583,7 @@ uniform float uRadius;`)
       player.invuln = Math.max(player.invuln, 0.35);
     } else if (id === "pound") {
       if (player.pound) return;
-      player.pound = { phase: player.grounded ? "rise" : "fall", t: 0.22, l };
+      player.pound = { phase: player.grounded ? "rise" : "fall", t: 0.22, l, peak: player.z - player.r };
       if (player.grounded) player.vz = 650;
     } else if (id === "nova") {
       const { globs: n, power } = POWER.nova(l);
@@ -2106,6 +2107,7 @@ uniform float uRadius;`)
     if (player.pound) {
       player.desX *= 0.3; player.desY *= 0.3;
       if (player.pound.phase === "rise" && (player.pound.t -= dt) <= 0) player.pound.phase = "fall";
+      player.pound.peak = Math.max(player.pound.peak, player.z - player.r);
       if (player.pound.phase === "fall") player.vz = Math.min(player.vz, -1500);
     }
 
@@ -2182,9 +2184,13 @@ uniform float uRadius;`)
     // Ground slam lands -> shockwave.
     if (player.pound && player.pound.phase === "fall" && player.grounded) {
       const l = player.pound.l;
-      shockwave(player.x, player.y, POWER.pound(l).reach + player.r, POWER.pound(l).dmg * player.dmgMult * (player.r / player.baseR) ** 0.5, 520, "#7dff9a");
-      splat(player.x, player.y, 5, "#7dff9a", 24);
-      state.shake = Math.max(state.shake, 16);
+      // Falling further hits harder: a normal slam from the ground leaps about 100 high (x1),
+      // and every extra 250 of drop adds another x1, up to x3.
+      const drop = player.pound.peak - (player.z - player.r);
+      const fall = clamp(1 + (drop - SLAM_LEAP) / 250, 1, 3);
+      shockwave(player.x, player.y, POWER.pound(l).reach + player.r, POWER.pound(l).dmg * fall * player.dmgMult * (player.r / player.baseR) ** 0.5, 520, "#7dff9a");
+      splat(player.x, player.y, 5, "#7dff9a", Math.round(24 * fall));
+      state.shake = Math.max(state.shake, 16 * fall);
       player.pound = null;
     }
 

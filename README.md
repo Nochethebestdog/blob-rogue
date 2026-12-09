@@ -57,7 +57,7 @@ python3 build.py
   - 🟠 **Legendary** (orange): **Goo Meteors** (exploding goo rains from the sky), **Black Hole** (opens at a random spot around you and sucks blobs in)
 - **Abilities:** some level-up picks (marked ABILITY) unlock an active ability. Picking it again powers it up. Cooldowns show at the bottom of the screen.
   - **Slime Dash** (Shift): dash through blobs, damaging them. You can't be hurt while dashing.
-  - **Ground Slam** (Q): leap up and slam down, sending out a shockwave.
+  - **Ground Slam** (Q): leap up and slam down, sending out a shockwave. Slamming from higher up (off a rock, mid-jump) hits harder, up to 3x damage.
   - **Goo Nova** (E): burst goo in every direction. Goo flies at the height you fire it from, so shots and novas fired mid-air sail over blobs below (Seeker Goo dives down to its target).
   - **Sticky Puddle** (R): drop a puddle that slows and melts blobs.
 - **Difficulty:** pick Easy, Normal or Hard on the title or game-over screen. Hard is full damage, Normal takes 2/3 damage and Easy takes 1/3. Your choice is remembered.
