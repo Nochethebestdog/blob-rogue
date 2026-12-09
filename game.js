@@ -1305,6 +1305,7 @@ uniform float uRadius;`)
   }
 
   // ---------- Combat ----------
+  const BULLET_LIFE = 10;
   function fireBullet(a, dmgScale = 1) {
     const speed = 560;
     const crit = Math.random() < player.crit;
@@ -1314,7 +1315,7 @@ uniform float uRadius;`)
       r: (5 + player.r * 0.12) * (crit ? 1.3 : 1),
       dmg: player.dmg * player.dmgMult * (player.r / player.baseR) ** 0.5 * dmgScale * (crit ? 2 : 1),
       // Goo flies just above whatever you're standing on, so shots fired mid-air pass over blobs below.
-      pierce: player.pierce, bounces: player.bounces, crit, life: 10, hit: new Set(), h: Math.max(12, player.z - player.r + 12),
+      pierce: player.pierce, bounces: player.bounces, crit, life: BULLET_LIFE, hit: new Set(), h: Math.max(12, player.z - player.r + 12),
     });
   }
 
@@ -2037,6 +2038,7 @@ uniform float uRadius;`)
       if (wall) {
         if (b.bounces > 0) {
           b.bounces--;
+          b.life = BULLET_LIFE;
           const vn = b.vx * wall.nx + b.vy * wall.ny;
           if (vn < 0) { b.vx -= 2 * vn * wall.nx; b.vy -= 2 * vn * wall.ny; }
           b.x += wall.nx * (b.r - wall.d); b.y += wall.ny * (b.r - wall.d);
@@ -2059,6 +2061,7 @@ uniform float uRadius;`)
           }
         }
         if (b.pierce-- <= 0) { b.life = 0; break; }
+        b.life = BULLET_LIFE; // pierced through: fresh timer
       }
     }
     // Goo flies for a long time (so Seeker Goo can keep hunting), but is dropped once it's as far away as blobs ever get.
