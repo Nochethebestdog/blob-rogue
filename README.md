@@ -58,7 +58,7 @@ python3 build.py
 - **Abilities:** some level-up picks (marked ABILITY) unlock an active ability. Picking it again powers it up. Cooldowns show at the bottom of the screen.
   - **Slime Dash** (Shift): dash through blobs, damaging them. You can't be hurt while dashing.
   - **Ground Slam** (Q): leap up and slam down, sending out a shockwave.
-  - **Goo Nova** (E): burst goo in every direction. Goo flies at the height you fire it from, so shots and novas fired mid-air sail over blobs below.
+  - **Goo Nova** (E): burst goo in every direction. Goo flies at the height you fire it from, so shots and novas fired mid-air sail over blobs below (Seeker Goo dives down to its target).
   - **Sticky Puddle** (R): drop a puddle that slows and melts blobs.
 - **Difficulty:** pick Easy, Normal or Hard on the title or game-over screen. Hard is full damage, Normal takes 2/3 damage and Easy takes 1/3. Your choice is remembered.
 - **Damage numbers:** a "-x" floats up and fades above any blob that takes damage (red for you). Getting hit again before it fades adds to the number and sends it back down to the start.
