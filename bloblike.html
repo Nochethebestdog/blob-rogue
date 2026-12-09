@@ -2386,6 +2386,7 @@ uniform float uRadius;`)
 
     // Goo bullets
     for (const b of state.bullets) {
+      let moveScale = 1;
       if (player.homing > 0) {
         // Seeker Goo locks onto one blob and keeps chasing it until it hits it or the blob dies.
         // Seekers can lock on to blobs below them (e.g. when fired mid-air) and dive down to them.
@@ -2405,16 +2406,19 @@ uniform float uRadius;`)
           let diff = want - cur;
           diff = Math.atan2(Math.sin(diff), Math.cos(diff));
           const sp = Math.hypot(b.vx, b.vy);
+          // Use the real 3D distance: when diving from above, the flat distance is tiny and would make it spin wildly.
+          const hd = dist(b, t), dh = t.z - b.h, d3 = Math.max(1, Math.hypot(hd, dh));
           // Turn tighter when close so it can't end up circling its target.
-          const rate = Math.max(POWER.homing(player.homing).turn, (2 * sp) / Math.max(1, dist(b, t)));
+          const rate = Math.max(POWER.homing(player.homing).turn, (2 * sp) / d3);
           const turn = clamp(diff, -rate * dt, rate * dt);
           b.vx = Math.cos(cur + turn) * sp; b.vy = Math.sin(cur + turn) * sp;
-          // Match the target's height by the time it gets there.
-          const arrive = Math.max(dt, dist(b, t) / sp);
-          b.h += clamp((t.z - b.h) / arrive, -sp, sp) * dt;
+          // Split its speed between flying across and diving, so it heads straight at the target
+          // instead of overshooting back and forth over it while it drops.
+          moveScale = Math.min(1, hd / d3);
+          b.h += clamp(sp * (dh / d3) * dt, -Math.abs(dh), Math.abs(dh));
         }
       }
-      b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+      b.x += b.vx * moveScale * dt; b.y += b.vy * moveScale * dt; b.life -= dt;
       const wall = bulletWall(b);
       if (wall) {
         if (b.bounces > 0) {
@@ -2554,7 +2558,7 @@ uniform float uRadius;`)
       fillPool(dropPool, state.drops, (j, o, c) => { o.position.set(j.x, j.h, j.y); o.scale.setScalar(5); c.set(j.color); });
       fillPool(particlePool, state.particles, (p, o, c) => { o.position.set(p.x, p.h, p.y); o.scale.setScalar(p.r * clamp(p.life * 2, 0, 1)); c.set(p.color); });
       fillPool(bulletPool, state.bullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set(b.crit ? "#fff36b" : "#b5ffc5"); });
-      fillPool(enemyBulletPool, state.enemyBullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set("#d6a8ff"); });
+      fillPool(enemyBulletPool, state.enemyBullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set(b.color || "#d6a8ff"); });
       fillPool(orbPool, player.orbs, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.set(b.r * 1.15, b.r * 0.85, b.r * 1.15); c.set("#7dff9a"); });
       drawPuddles(state.puddles);
       fillPool(ringPool, state.rings, (r, o, c) => { o.position.set(r.x, 4, r.y); o.scale.set(r.r, 1, r.r); c.set(r.color); });
