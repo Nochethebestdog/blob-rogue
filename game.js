@@ -1092,10 +1092,46 @@ uniform float uRadius;`)
   puddleMesh.renderOrder = 1;
   scene.add(puddleMesh);
 
+  // Top of whatever is under (x, y) that's no higher than z (so goo under a mushroom cap stays on the ground).
+  function floorBelow(x, y, z) {
+    let top = 0;
+    for (const o of obstaclesNear(x, y, 0)) for (const q of o.solid) {
+      const t = partTop(q, x, y);
+      if (t <= z && t > top) top = t;
+    }
+    return top;
+  }
+  // Can goo spread from floor height `from` to (x, y)? Returns the floor there, or null if it's
+  // blocked by something solid, a step too tall to climb, or a ledge it would pour off.
+  function pudFloor(x, y, from, climb) {
+    const f = floorBelow(x, y, from + climb);
+    if (Math.abs(f - from) > climb) return null;
+    for (const o of obstaclesNear(x, y, 0)) {
+      if (o.h > f && obstacleSurface3(o, x, y, f + climb * 0.5).d < climb * 0.3) return null;
+    }
+    return f;
+  }
+  // Radius of a puddle point: spokes are cut short where the goo runs into something.
+  const pudR = (p, i) => p.r * PUD.u[i] * p.g.spread * p.g.lump[PUD.seg[i]] * p.g.lim[PUD.seg[i]];
+  // Each spoke's floor is sampled this many times on the way out (and reused as the puddle spreads).
+  const PUD_SAMPLES = PUD_NR * 3, PUD_OVER = 1.15;
+  // Ground height under every point at the puddle's current size, from the floor sampled along its spoke.
+  function pudBase(p) {
+    const g = p.g, { u, seg } = PUD;
+    g.base[0] = g.level;
+    for (let i = 1; i < PUD_NV; i++) {
+      const s = seg[i], q = clamp((u[i] * g.spread * g.lim[s]) / PUD_OVER, 0, 1) * PUD_SAMPLES;
+      const k = Math.min(PUD_SAMPLES - 1, Math.floor(q)), t = q - k, F = g.floor, o = s * (PUD_SAMPLES + 1);
+      g.base[i] = F[o + k] + (F[o + k + 1] - F[o + k]) * t;
+    }
+    g.baseSpread = g.spread;
+  }
+
   function initPuddle(p) {
     const g = {
       h: new Float32Array(PUD_NV), v: new Float32Array(PUD_NV), base: new Float32Array(PUD_NV),
-      lump: new Float32Array(PUD_NS), spread: 0.25, spreadV: 0,
+      lump: new Float32Array(PUD_NS), lim: new Float32Array(PUD_NS), floor: new Float32Array(PUD_NS * (PUD_SAMPLES + 1)),
+      spread: 0.25, spreadV: 0,
       thick: clamp(p.r * 0.16, 7, 24),
     };
     const a1 = rand(0, 6.3), a2 = rand(0, 6.3);
@@ -1103,13 +1139,39 @@ uniform float uRadius;`)
       const t = (s / PUD_NS) * Math.PI * 2;
       g.lump[s] = 1 + 0.1 * Math.sin(3 * t + a1) + 0.06 * Math.sin(5 * t + a2) + rand(-0.04, 0.04);
     }
-    for (let i = 0; i < PUD_NV; i++) {
-      const R = p.r * PUD.u[i] * g.lump[PUD.seg[i]];
-      g.base[i] = groundHeight(p.x + Math.cos(PUD.ang[i]) * R, p.y + Math.sin(PUD.ang[i]) * R);
+    // It settles on the floor where it was dropped (the top of a rock if you were standing on one).
+    g.level = floorBelow(p.x, p.y, (p.z ?? 0) + 10);
+    // Walk out along each spoke until the goo runs into something, then cut the spoke there.
+    // The spread overshoots a little when it lands, so check a bit past the edge.
+    const climb = g.thick;
+    for (let s = 0; s < PUD_NS; s++) {
+      const ca = Math.cos((s / PUD_NS) * Math.PI * 2), sa = Math.sin((s / PUD_NS) * Math.PI * 2), o = s * (PUD_SAMPLES + 1);
+      const at = (u, from) => pudFloor(p.x + ca * p.r * u * g.lump[s] * PUD_OVER, p.y + sa * p.r * u * g.lump[s] * PUD_OVER, from, climb);
+      let ok = 0, prev = g.level, lim = 1;
+      g.floor[o] = prev;
+      for (let k = 1; k <= PUD_SAMPLES; k++) {
+        const u = k / PUD_SAMPLES, f = lim < 1 ? null : at(u, prev);
+        if (f === null && lim === 1) {
+          let lo = ok, hi = u;
+          for (let it = 0; it < 4; it++) { const m = (lo + hi) / 2; if (at(m, prev) === null) hi = m; else lo = m; }
+          lim = lo;
+        }
+        if (f !== null) { ok = u; prev = f; }
+        g.floor[o + k] = prev;
+      }
+      g.lim[s] = Math.max(0.02, lim);
     }
+    // Round off the goo next to cut spokes so it curves in instead of leaving pie-slice corners.
+    const cut = Float32Array.from(g.lim);
+    for (let s = 0; s < PUD_NS; s++) for (let j = 1; j < PUD_NS / 2; j++) {
+      const t = 0.3 * j;
+      if (t >= 1) break;
+      g.lim[s] = Math.min(g.lim[s], cut[(s + j) % PUD_NS] + t, cut[(s - j + PUD_NS) % PUD_NS] + t);
+    }
+    p.g = g;
+    pudBase(p);
     // It lands with a splat: the middle dips in and a ripple runs outward.
     for (let i = 0; i <= PUD_NS; i++) g.v[i] = -g.thick * 9;
-    p.g = g;
   }
 
   function stepPuddle(p, dt, blobs) {
@@ -1134,6 +1196,8 @@ uniform float uRadius;`)
         h[i] = clamp(h[i] + v[i] * sdt, -rest[i] * T, T * 1.6);
       }
     }
+    // The ground under each point changes while it's still spreading out.
+    if (g.spread !== g.baseSpread) pudBase(p);
     // Blobs push the goo out of their way; what they push aside bulges up around them.
     const Rp = p.r * g.spread * 1.15;
     for (const b of blobs) {
@@ -1141,7 +1205,7 @@ uniform float uRadius;`)
       let pushed = 0, rim = 0;
       for (let i = 0; i < PUD_NV; i++) {
         if (u[i] >= 1) continue;
-        const R = p.r * u[i] * g.spread * g.lump[seg[i]];
+        const R = pudR(p, i);
         const dx = p.x + Math.cos(ang[i]) * R - b.x, dy = p.y + Math.sin(ang[i]) * R - b.y, d = Math.hypot(dx, dy);
         if (d > b.r * 1.6) continue;
         if (d > b.r) { rim++; continue; }
@@ -1156,7 +1220,7 @@ uniform float uRadius;`)
       const add = (pushed * 0.6) / rim;
       for (let i = 0; i < PUD_NV; i++) {
         if (u[i] >= 1) continue;
-        const R = p.r * u[i] * g.spread * g.lump[seg[i]];
+        const R = pudR(p, i);
         const d = Math.hypot(p.x + Math.cos(ang[i]) * R - b.x, p.y + Math.sin(ang[i]) * R - b.y);
         if (d > b.r && d <= b.r * 1.6) h[i] = Math.min(h[i] + add, T * 1.6);
       }
@@ -1174,7 +1238,7 @@ uniform float uRadius;`)
       const g = p.g, dry = Math.min(1, p.life / 0.6), o = np * PUD_NV;
       _pudCol.set(p.color);
       for (let i = 0; i < PUD_NV; i++) {
-        const R = p.r * u[i] * g.spread * g.lump[seg[i]], j = (o + i) * 3;
+        const R = pudR(p, i), j = (o + i) * 3;
         pos[j] = p.x + Math.cos(ang[i]) * R;
         pos[j + 1] = g.base[i] + 0.6 + Math.max(0, rest[i] * g.thick + g.h[i]) * dry;
         pos[j + 2] = p.y + Math.sin(ang[i]) * R;
@@ -1525,7 +1589,7 @@ uniform float uRadius;`)
       splat(player.x, player.y, player.z, "#b5ffc5", 12);
     } else if (id === "puddle") {
       const P = POWER.puddle(l);
-      state.puddles.push({ x: player.x, y: player.y, r: P.size, life: P.lasts, maxLife: P.lasts, dps: P.dps * player.dmgMult, slow: 0.5, color: "#3dff8b" });
+      state.puddles.push({ x: player.x, y: player.y, z: player.z - player.r, r: P.size, life: P.lasts, maxLife: P.lasts, dps: P.dps * player.dmgMult, slow: 0.5, color: "#3dff8b" });
     }
     player.cd[id] = ABILITIES.find((a) => a.id === id).cd(l) * player.cdMult;
   }
@@ -2160,7 +2224,7 @@ uniform float uRadius;`)
     player.trailTimer -= dt;
     if (player.trail > 0 && player.trailTimer <= 0 && player.grounded && Math.hypot(player.vx, player.vy) > 60) {
       player.trailTimer = 0.15;
-      state.puddles.push({ x: player.x, y: player.y, r: 20 + player.r * 0.5, life: 1.8, maxLife: 1.8, dps: player.trail * player.dmgMult, slow: 0, color: "#b6ff3d" });
+      state.puddles.push({ x: player.x, y: player.y, z: player.z - player.r, r: 20 + player.r * 0.5, life: 1.8, maxLife: 1.8, dps: player.trail * player.dmgMult, slow: 0, color: "#b6ff3d" });
     }
 
     // Puddles hurt (and maybe slow) blobs standing in them.
