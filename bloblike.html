@@ -783,6 +783,8 @@ uniform float uRadius;`)
     damp: 6,        // how fast jiggles settle
     volume: 1.2,    // how fast squished-out goo bulges elsewhere
     inertia: 0.28,  // how much the goo lags behind accelerations (landing, launching, bumping)
+    maxLag: 0.35,   // ...but never by more than this (in radii), or hard hits would cave it in
+    minFree: 0.55,  // skin that isn't pressed by anything never sinks closer to the center than this
     step: 1 / 120,
   };
   function makeSkinTemplate(widthSegs, heightSegs) {
@@ -827,7 +829,7 @@ uniform float uRadius;`)
     const geo = T.geo.clone();
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
     return {
-      T, geo, rho: new Float32Array(T.n).fill(1), vel: new Float32Array(T.n), max: new Float32Array(T.n),
+      T, geo, rho: new Float32Array(T.n).fill(1), vel: new Float32Array(T.n), max: new Float32Array(T.n), smooth: new Float32Array(T.n),
       nrm: new Float32Array(T.n * 3), inf: 0, ax: 0, ay: 0, az: PHYS.gravity, pvx: 0, pvy: 0, pvz: 0, fresh: true,
       // The goo's center can slosh away from the physics ball's center (in radii): it sinks when
       // resting so the blob settles and spreads, and swings behind when the blob is shoved.
@@ -922,7 +924,10 @@ uniform float uRadius;`)
     skinLimits(S, b);
     // A blob's "sag" (how flat it rests) sets how strongly gravity pulls its goo down.
     const lag = SKIN.inertia * SKIN.stiff * (1 - (b.sag || 0.66)) / 0.34 / g;
-    const gx = S.ax * lag, gy = S.ay * lag, gz = S.az * lag;
+    let gx = S.ax * lag, gy = S.ay * lag, gz = S.az * lag;
+    const gL = Math.hypot(gx, gy, gz), gMax = SKIN.maxLag * SKIN.stiff;
+    if (gL > gMax) { gx *= gMax / gL; gy *= gMax / gL; gz *= gMax / gL; }
+    const smooth = S.smooth;
     const steps = Math.max(1, Math.ceil(Math.min(dt, 1 / 20) / SKIN.step)), h = Math.min(dt, 1 / 20) / steps;
     for (let s = 0; s < steps; s++) {
       let V = 0;
@@ -935,7 +940,9 @@ uniform float uRadius;`)
         let x = 0, y = 0, z = 0;
         for (let k = nbS[i]; k < nbS[i + 1]; k++) { const j = nbL[k], r = rho[j]; x += D[j * 3] * r; y += D[j * 3 + 1] * r; z += D[j * 3 + 2] * r; }
         const dx = D[i * 3], dy = D[i * 3 + 1], dz = D[i * 3 + 2];
-        const bend = (x * dx + y * dy + z * dz) / (nbS[i + 1] - nbS[i]) - rho[i] * (1 + lap0[i]);
+        const avg = (x * dx + y * dy + z * dz) / (nbS[i + 1] - nbS[i]);
+        const bend = avg - rho[i] * (1 + lap0[i]);
+        smooth[i] = avg / (1 + lap0[i]);
         const push = dx * gx + dy * gy + dz * gz;
         vel[i] += (SKIN.stiff * (target - rho[i]) + SKIN.tension * bend - SKIN.damp * vel[i] - push) * h;
       }
@@ -943,7 +950,10 @@ uniform float uRadius;`)
         let p = rho[i] + vel[i] * h;
         // Pressing into something: stop there (goo doesn't bounce off, it spreads).
         if (p > M[i]) { p = M[i]; if (vel[i] > 0) vel[i] = 0; }
-        if (p < 0.2) { p = 0.2; if (vel[i] < 0) vel[i] = 0; }
+        // Free goo can't cave in toward the center or crease inward (only things pressing in can
+        // dent it), so big jiggles never pinch the blob into two lumps.
+        const lo = p < M[i] ? Math.min(M[i], Math.max(SKIN.minFree, smooth[i] - 0.04)) : 0.2;
+        if (p < lo) { p = lo; if (vel[i] < 0) vel[i] = 0; }
         rho[i] = p;
       }
     }
