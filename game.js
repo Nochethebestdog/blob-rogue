@@ -2267,7 +2267,7 @@ uniform float uRadius;`)
     player.trailTimer -= dt;
     if (player.trail > 0 && player.trailTimer <= 0 && player.grounded && Math.hypot(player.vx, player.vy) > 60) {
       player.trailTimer = 0.15;
-      state.puddles.push({ x: player.x, y: player.y, z: player.z - player.r, r: 20 + player.r * 0.5, life: 1.8, maxLife: 1.8, dps: player.trail * player.dmgMult, slow: 0, color: "#b6ff3d", trail: true });
+      state.puddles.push({ x: player.x, y: player.y, z: player.z - player.r, r: 20 + player.r * 0.5, life: 3.6, maxLife: 3.6, dps: player.trail * player.dmgMult, slow: 0, color: "#b6ff3d", trail: true });
     }
 
     // Puddles hurt (and maybe slow) blobs standing in them.
