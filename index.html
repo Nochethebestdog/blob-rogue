@@ -36,12 +36,14 @@
       <button class="diff-btn" data-diff="hard">Hard</button>
     </div>
     <button id="start-btn" disabled>Loading 3D...</button>
+    <button class="opt-btn video-btn">&#9881; Video settings</button>
   </div>
 
   <div id="paused" class="overlay hidden">
     <h2>PAUSED</h2>
     <p>Press P or click &#9208; to resume</p>
     <p class="small">Hover over your mutations in the bottom left to see what they do</p>
+    <button class="opt-btn video-btn">&#9881; Video settings</button>
   </div>
 
   <div id="gameover" class="overlay hidden">
@@ -53,6 +55,14 @@
       <button class="diff-btn" data-diff="hard">Hard</button>
     </div>
     <button id="restart-btn">Try Again</button>
+    <button class="opt-btn video-btn">&#9881; Video settings</button>
+  </div>
+
+  <div id="settings" class="overlay hidden">
+    <h2>VIDEO</h2>
+    <div id="settings-rows"></div>
+    <p class="small" id="settings-note"></p>
+    <button id="settings-back">Back</button>
   </div>
 
   <div id="upgrade-icons"></div>

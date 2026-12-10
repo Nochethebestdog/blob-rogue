@@ -36,7 +36,8 @@ import(threeSource).then((THREE) => {
     keys[k] = true;
     if (ABILITY_KEYS[k] && !e.repeat) abilityPress[ABILITY_KEYS[k]] = true;
     if (state && state.mode === "levelup" && ["1", "2", "3"].includes(e.key)) pickUpgrade(+e.key - 1);
-    if (k === "p") togglePause();
+    if (k === "escape" && !$("settings").classList.contains("hidden")) closeSettings();
+    else if (k === "p") togglePause();
     if (k === " " && !e.repeat) jumpBuffer = 0.15;
     if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
   });
@@ -49,10 +50,31 @@ import(threeSource).then((THREE) => {
   canvas.addEventListener("mousedown", () => (mouse.down = true));
   addEventListener("mouseup", () => (mouse.down = false));
 
+  // ---------- Video settings (saved in the browser; they only change how things look, never gameplay) ----------
+  const VIDEO_PRESETS = {
+    low: { res: 0.67, shadows: "off", blobs: "low", grass: "low", aa: false },
+    medium: { res: 0.85, shadows: "low", blobs: "high", grass: "medium", aa: true },
+    high: { res: 1, shadows: "high", blobs: "high", grass: "high", aa: true },
+  };
+  const VIDEO_OPTIONS = {
+    res: { name: "Resolution", opts: [[0.5, "50%"], [0.67, "67%"], [0.85, "85%"], [1, "100%"]] },
+    shadows: { name: "Shadows", opts: [["off", "Off"], ["low", "Low"], ["high", "High"]] },
+    blobs: { name: "Blob detail", opts: [["low", "Low"], ["high", "High"]] },
+    grass: { name: "Grass & flowers", opts: [["off", "Off"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]] },
+    aa: { name: "Smooth edges", opts: [[false, "Off"], [true, "On"]] },
+    fps: { name: "Show FPS", opts: [[false, "Off"], [true, "On"]] },
+  };
+  const video = { ...VIDEO_PRESETS.high, fps: true };
+  try {
+    const saved = JSON.parse(localStorage.getItem("bloblike-video")) || {};
+    for (const k in VIDEO_OPTIONS) if (VIDEO_OPTIONS[k].opts.some(([v]) => v === saved[k])) video[k] = saved[k];
+  } catch {}
+  const GRASS_FRAC = { off: 0, low: 0.3, medium: 0.6, high: 1 };
+
   // ---------- Renderer / scene ----------
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: video.aa });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * video.res);
+  renderer.shadowMap.enabled = video.shadows !== "off";
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const HAZE = "#cde7ef";
@@ -63,8 +85,8 @@ import(threeSource).then((THREE) => {
 
   scene.add(new THREE.HemisphereLight("#e6f6ff", "#4a6b35", 1.3));
   const sun = new THREE.DirectionalLight("#fff3dc", 2.4);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.castShadow = video.shadows !== "off";
+  sun.shadow.mapSize.setScalar(video.shadows === "low" ? 1024 : 2048);
   sun.shadow.bias = -0.0005;
   Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 1100, bottom: -1100, near: 10, far: 3000 });
   scene.add(sun, sun.target);
@@ -204,6 +226,17 @@ import(threeSource).then((THREE) => {
       chunkMeshBounds(mesh, L.geo, d);
       scene.add(mesh);
       chunk.meshes[name] = mesh;
+    }
+    setDecorCount(chunk);
+  }
+  // Grass tufts and flowers are only decoration: lower settings draw fewer of them (they're
+  // scattered at random, so the first ones are an even spread across the chunk).
+  function setDecorCount(chunk) {
+    for (const name of ["tuft", "flower"]) {
+      const m = chunk.meshes[name];
+      if (!m) continue;
+      m.count = Math.round(chunk.inst[name].n * GRASS_FRAC[video.grass]);
+      m.visible = m.count > 0;
     }
   }
   // Bounds of the pieces that are still there (melted ones have all-zero matrices).
@@ -933,7 +966,8 @@ uniform float uRadius;`)
     return { group, body, face, eyes, mat, skin };
   }
 
-  const skinTemplateFor = (b) => (b.r < SKIN_COARSE_R && !b.fineSkin ? SKIN_COARSE : SKIN_FINE);
+  // (Low blob detail gives every blob but the player the coarse net.)
+  const skinTemplateFor = (b) => (!b.fineSkin && (b.r < SKIN_COARSE_R || video.blobs === "low") ? SKIN_COARSE : SKIN_FINE);
   // Pick the skin resolution for whichever body this blob mesh is now showing, and start it round.
   function attachSkin(m, b) {
     const T = skinTemplateFor(b);
@@ -2873,6 +2907,7 @@ uniform float uRadius;`)
 
   function togglePause() {
     if (!state || (state.mode !== "play" && state.mode !== "paused")) return;
+    closeSettings();
     state.mode = state.mode === "play" ? "paused" : "play";
     $("paused").classList.toggle("hidden", state.mode !== "paused");
     if (state.mode !== "paused") $("tooltip").classList.add("hidden");
@@ -2881,7 +2916,7 @@ uniform float uRadius;`)
 
   // ---------- Loop ----------
   let last = performance.now();
-  // TEMP FPS COUNTER (delete this block and the fpsTick() call in loop to remove it)
+  // FPS counter (the "Show FPS" video setting turns it on and off).
   const fpsEl = document.createElement("div");
   fpsEl.style.cssText = "position:fixed;bottom:8px;left:8px;z-index:9999;padding:2px 6px;background:rgba(0,0,0,.6);color:#7dff9a;font:bold 14px monospace;border-radius:4px;pointer-events:none";
   document.body.appendChild(fpsEl);
@@ -2890,10 +2925,9 @@ uniform float uRadius;`)
     fpsFrames++;
     if (now - fpsStart >= 500) { fpsEl.textContent = `${Math.round((fpsFrames * 1000) / (now - fpsStart))} FPS`; fpsFrames = 0; fpsStart = now; }
   }
-  // END TEMP FPS COUNTER
 
   function loop(now) {
-    fpsTick(now);
+    if (video.fps) fpsTick(now);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (state && state.mode !== "levelup") {
@@ -2922,6 +2956,61 @@ uniform float uRadius;`)
     renderer.compile(scene, camera);
     scene.remove(...warmBars);
   }
+  // ---------- Video settings menu ----------
+  function applyVideo(changed) {
+    if (changed.res) { renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * video.res); resize(); }
+    if (changed.shadows) {
+      const on = video.shadows !== "off", size = video.shadows === "low" ? 1024 : 2048;
+      renderer.shadowMap.enabled = sun.castShadow = on;
+      if (sun.shadow.mapSize.x !== size) {
+        sun.shadow.mapSize.setScalar(size);
+        if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      }
+      scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+    }
+    if (changed.grass) for (const c of chunks.values()) if (c.meshes) setDecorCount(c);
+    // Blobs already out there switch nets now, settled into their resting shape instead of popping round.
+    if (changed.blobs && state) for (const e of state.enemies) if (e.mesh && e.mesh.skin.body === e) reshowSkin(e, e.mesh, Infinity);
+    if (changed.fps) { fpsEl.style.display = video.fps ? "" : "none"; fpsFrames = 0; fpsStart = performance.now(); }
+  }
+  const aaAtLoad = video.aa;
+  function setVideo(vals) {
+    const changed = {};
+    for (const k in vals) if (video[k] !== vals[k]) { video[k] = vals[k]; changed[k] = true; }
+    localStorage.setItem("bloblike-video", JSON.stringify(video));
+    applyVideo(changed);
+    // Smooth edges can only be switched by restarting the 3D view: do it right away from the title screen.
+    if (changed.aa && video.aa !== aaAtLoad && !state) location.reload();
+    drawSettings();
+  }
+  function drawSettings() {
+    const rows = $("settings-rows");
+    rows.textContent = "";
+    const preset = Object.keys(VIDEO_PRESETS).find((n) => Object.entries(VIDEO_PRESETS[n]).every(([k, v]) => video[k] === v));
+    const row = (label, opts, isOn, pick) => {
+      const r = document.createElement("div");
+      r.className = "setting-row";
+      const l = document.createElement("span");
+      l.textContent = label;
+      r.appendChild(l);
+      for (const [v, text] of opts) {
+        const b = document.createElement("button");
+        b.className = "opt-btn" + (isOn(v) ? " selected" : "");
+        b.textContent = text;
+        b.onclick = () => pick(v);
+        r.appendChild(b);
+      }
+      rows.appendChild(r);
+    };
+    row("Preset", [["low", "Low"], ["medium", "Medium"], ["high", "High"]], (v) => v === preset, (v) => setVideo(VIDEO_PRESETS[v]));
+    for (const k in VIDEO_OPTIONS) row(VIDEO_OPTIONS[k].name, VIDEO_OPTIONS[k].opts, (v) => video[k] === v, (v) => setVideo({ [k]: v }));
+    $("settings-note").textContent = video.aa !== aaAtLoad ? "Smooth edges will change next time the game is loaded." : "Laggy? Try the Low preset, or lower Resolution and Shadows first.";
+  }
+  function closeSettings() { $("settings").classList.add("hidden"); }
+  for (const b of document.querySelectorAll(".video-btn")) b.onclick = () => { drawSettings(); $("settings").classList.remove("hidden"); };
+  $("settings-back").onclick = closeSettings;
+  applyVideo({ fps: true });
+
   $("start-btn").onclick = start;
   $("restart-btn").onclick = start;
   $("start-btn").disabled = false;
