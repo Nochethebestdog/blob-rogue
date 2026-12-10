@@ -1506,20 +1506,20 @@ uniform float uRadius;`)
   // `size`/`g` get filled in), so V8 keeps one shape for them. With several shapes the puddle code
   // fell back to slow lookups that made garbage on every read, in loops run thousands of times a frame.
   const newPuddle = (o) => ({ x: o.x, y: o.y, z: o.z, r: o.r, life: o.life, maxLife: o.maxLife, dps: o.dps, slow: o.slow, color: o.color,
-    trail: o.trail, hostile: o.hostile, size: undefined, g: null });
+    trail: o.trail, hostile: o.hostile, size: 1, g: null });
   const pudR = (p, i) => p.r * (p.size ?? 1) * PUD.u[i] * p.g.spread * p.g.lump[PUD.seg[i]] * p.g.lim[PUD.seg[i]];
   // Each spoke's floor is sampled this many times on the way out (and reused as the puddle spreads).
   const PUD_SAMPLES = PUD_NR * 3, PUD_OVER = 1.15;
   // Ground height under every point at the puddle's current size, from the floor sampled along its spoke.
   function pudBase(p) {
-    const g = p.g, { u, seg } = PUD;
+    const g = p.g, { u, seg } = PUD, size = p.size ?? 1;
     g.base[0] = g.level;
     for (let i = 1; i < PUD_NV; i++) {
-      const s = seg[i], q = clamp((u[i] * g.spread * g.lim[s]) / PUD_OVER, 0, 1) * PUD_SAMPLES;
+      const s = seg[i], q = clamp((u[i] * g.spread * size * g.lim[s]) / PUD_OVER, 0, 1) * PUD_SAMPLES;
       const k = Math.min(PUD_SAMPLES - 1, Math.floor(q)), t = q - k, F = g.floor, o = s * (PUD_SAMPLES + 1);
       g.base[i] = F[o + k] + (F[o + k + 1] - F[o + k]) * t;
     }
-    g.baseSpread = g.spread;
+    g.baseSpread = g.spread; g.baseSize = size;
   }
 
   function initPuddle(p) {
@@ -1591,8 +1591,8 @@ uniform float uRadius;`)
         h[i] = clamp(h[i] + v[i] * sdt, -rest[i] * T, T * 1.6);
       }
     }
-    // The ground under each point changes while it's still spreading out.
-    if (g.spread !== g.baseSpread) pudBase(p);
+    // The ground under each point changes while it's still spreading out (or shrinking away).
+    if (g.spread !== g.baseSpread || (p.size ?? 1) !== g.baseSize) pudBase(p);
     // Blobs push the goo out of their way; what they push aside bulges up around them.
     const Rp = p.r * (p.size ?? 1) * g.spread * 1.15;
     for (const b of blobs) {
@@ -2689,7 +2689,9 @@ uniform float uRadius;`)
     for (const p of state.puddles) {
       p.life -= dt;
       // Old toxic trail goo slowly shrinks away, so the end of the trail tapers off.
+      // Every other puddle shrinks into nothing over its last moments instead of popping out of sight.
       if (p.trail) p.size = clamp((p.life / p.maxLife) * 1.6, 0, 1);
+      else p.size = clamp(p.life / Math.min(1.5, p.maxLife * 0.4), 0, 1);
       stepPuddle(p, dt, gooBlobs);
       if (p.hostile) {
         if (player.z - player.r < 10 && Math.hypot(player.x - p.x, player.y - p.y) < p.r * (p.size ?? 1) + player.r * 0.5) {
