@@ -81,6 +81,13 @@ import(threeSource).then((THREE) => {
 
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
+  // Parsing a colour string is slow, and the same few colours get set thousands of times a frame.
+  const _colCache = new Map();
+  function setCol(c, s) {
+    let v = _colCache.get(s);
+    if (v === undefined) _colCache.set(s, (v = new THREE.Color(s)));
+    return c.copy(v);
+  }
   const tmpVec = new THREE.Vector3();
   // The world is infinite: the player starts at (0, 0) and terrain is generated in chunks around them.
   const CX = 0, CY = 0;
@@ -103,7 +110,8 @@ import(threeSource).then((THREE) => {
     })
   );
   sky.frustumCulled = false;
-  sky.renderOrder = -1;
+  // Drawn after the solid things (it's behind all of them), so hidden sky pixels are skipped.
+  sky.renderOrder = 1;
   scene.add(sky);
 
   const backdrop = new THREE.Group();
@@ -660,7 +668,18 @@ uniform float uRadius;`)
       const c = nbStart[i + 1] - nbStart[i];
       lap0[i] = (x * dirs[i * 3] + y * dirs[i * 3 + 1] + z * dirs[i * 3 + 2]) / c - 1;
     }
-    return { geo, map, dirs: new Float32Array(dirs), n, nbStart, nbList: new Int32Array(nbList), w, lap0, tris: new Int32Array(tris) };
+    // Precomputed for the surface-tension sums in stepSkin: the neighbours' average point along
+    // direction i is sum(rho[j] * cw[k]) over its neighbours j, with cw = (dir_i . dir_j) / count.
+    const D = new Float32Array(dirs), cw = new Float64Array(nbList.length), lapK = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const c = nbStart[i + 1] - nbStart[i];
+      for (let k = nbStart[i]; k < nbStart[i + 1]; k++) {
+        const j = nbList[k] * 3;
+        cw[k] = (D[j] * D[i * 3] + D[j + 1] * D[i * 3 + 1] + D[j + 2] * D[i * 3 + 2]) / c;
+      }
+      lapK[i] = 1 + lap0[i];
+    }
+    return { geo, map, dirs: D, n, nbStart, nbList: new Int32Array(nbList), w, lap0, cw, lapK, tris: new Int32Array(tris) };
   }
   // Small blobs use a coarser net: it looks the same at their size and keeps big swarms cheap.
   const SKIN_FINE = makeSkinTemplate(30, 20), SKIN_COARSE = makeSkinTemplate(18, 12), SKIN_COARSE_R = 30;
@@ -669,8 +688,8 @@ uniform float uRadius;`)
     const geo = T.geo.clone();
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
     return {
-      T, geo, rho: new Float32Array(T.n).fill(1), vel: new Float32Array(T.n), max: new Float32Array(T.n), P: new Float64Array(T.n * 3),
-      nrm: new Float32Array(T.n * 3), inf: 0, ax: 0, ay: 0, az: PHYS.gravity, pvx: 0, pvy: 0, pvz: 0, fresh: true,
+      T, geo, rho: new Float32Array(T.n).fill(1), vel: new Float32Array(T.n), max: new Float32Array(T.n),
+      nrm: new Float32Array(T.n * 3), body: null, hidden: false, hiddenAt: 0, inf: 0, ax: 0, ay: 0, az: PHYS.gravity, pvx: 0, pvy: 0, pvz: 0, fresh: true,
       // The goo's center can slosh away from the physics ball's center (in radii): it sinks when
       // resting so the blob settles and spreads, and swings behind when the blob is shoved.
       ox: 0, oy: 0, oz: 0, ovx: 0, ovy: 0, ovz: 0, cx: 0, cy: 0, cz: 0,
@@ -735,7 +754,7 @@ uniform float uRadius;`)
   }
 
   function stepSkin(S, b, dt) {
-    const T = S.T, D = T.dirs, n = T.n, rho = S.rho, vel = S.vel, M = S.max, W = T.w, nbS = T.nbStart, nbL = T.nbList, lap0 = T.lap0, P = S.P;
+    const T = S.T, D = T.dirs, n = T.n, rho = S.rho, vel = S.vel, M = S.max, W = T.w, nbS = T.nbStart, nbL = T.nbList, cw = T.cw, lapK = T.lapK;
     // What the goo "feels": the body's acceleration minus gravity. Resting on the ground that's
     // straight up (so it sags), while flying it's zero (no sag), and landings/bumps are big kicks.
     if (S.fresh) { S.pvx = b.vx; S.pvy = b.vy; S.pvz = b.vz; S.fresh = false; }
@@ -766,23 +785,23 @@ uniform float uRadius;`)
     let gx = S.ax * lag, gy = S.ay * lag, gz = S.az * lag;
     const gL = Math.hypot(gx, gy, gz), gMax = SKIN.maxLag * SKIN.stiff;
     if (gL > gMax) { gx *= gMax / gL; gy *= gMax / gL; gz *= gMax / gL; }
-    const steps = Math.max(1, Math.ceil(Math.min(dt, 1 / 20) / SKIN.step)), h = Math.min(dt, 1 / 20) / steps;
+    // How hard gravity/acceleration pushes each point inward; the same for every substep.
+    const push = _skinPush;
+    for (let i = 0; i < n; i++) push[i] = D[i * 3] * gx + D[i * 3 + 1] * gy + D[i * 3 + 2] * gz;
+    // (The -0.1 stops tiny frame-time jitter, e.g. 16.8ms at 60Hz, from adding a whole extra substep.)
+    const steps = Math.max(1, Math.ceil(Math.min(dt, 1 / 20) / SKIN.step - 0.1)), h = Math.min(dt, 1 / 20) / steps;
     for (let s = 0; s < steps; s++) {
       let V = 0;
       for (let i = 0; i < n; i++) V += W[i] * rho[i] * rho[i] * rho[i];
       // Keep volume: a direct push plus a slow correction for what's left (too fast would pump).
       S.inf = clamp(S.inf + (1 - V) * SKIN.volume * h, -0.3, 0.9);
       const target = 1 + clamp(S.inf + (1 - V) * 0.3, -0.3, 1);
-      // Each skin point's position (direction * distance), shared by all its neighbours' sums below.
-      for (let i = 0, k = 0; i < n; i++, k += 3) { const r = rho[i]; P[k] = D[k] * r; P[k + 1] = D[k + 1] * r; P[k + 2] = D[k + 2] * r; }
       for (let i = 0; i < n; i++) {
         // Surface tension: how far the neighbours' average point sits outward along this direction.
-        let x = 0, y = 0, z = 0;
-        for (let k = nbS[i]; k < nbS[i + 1]; k++) { const j = nbL[k] * 3; x += P[j]; y += P[j + 1]; z += P[j + 2]; }
-        const dx = D[i * 3], dy = D[i * 3 + 1], dz = D[i * 3 + 2];
-        const bend = (x * dx + y * dy + z * dz) / (nbS[i + 1] - nbS[i]) - rho[i] * (1 + lap0[i]);
-        const push = dx * gx + dy * gy + dz * gz;
-        vel[i] += (SKIN.stiff * (target - rho[i]) + SKIN.tension * bend - SKIN.damp * vel[i] - push) * h;
+        let a = 0;
+        for (let k = nbS[i]; k < nbS[i + 1]; k++) a += cw[k] * rho[nbL[k]];
+        const bend = a - rho[i] * lapK[i];
+        vel[i] += (SKIN.stiff * (target - rho[i]) + SKIN.tension * bend - SKIN.damp * vel[i] - push[i]) * h;
       }
       for (let i = 0; i < n; i++) {
         let p = rho[i] + vel[i] * h;
@@ -790,8 +809,6 @@ uniform float uRadius;`)
         if (p > M[i]) { p = M[i]; if (vel[i] > 0) vel[i] = 0; }
         if (p < 0.2) { p = 0.2; if (vel[i] < 0) vel[i] = 0; }
         rho[i] = p;
-        const k = i * 3;
-        P[k] = D[k] * p; P[k + 1] = D[k + 1] * p; P[k + 2] = D[k + 2] * p;
       }
       // Free goo never caves in toward the center and never folds inward into a groove: it can
       // be flat or bulge out, but only something pressing on it can dent it. Without this, big
@@ -799,19 +816,15 @@ uniform float uRadius;`)
       for (let it = 0; it < 2; it++) {
         for (let i = 0; i < n; i++) {
           if (rho[i] >= M[i] - 1e-4) continue;
-          let x = 0, y = 0, z = 0;
-          for (let k = nbS[i]; k < nbS[i + 1]; k++) { const j = nbL[k] * 3; x += P[j]; y += P[j + 1]; z += P[j + 2]; }
-          const avg = (x * D[i * 3] + y * D[i * 3 + 1] + z * D[i * 3 + 2]) / (nbS[i + 1] - nbS[i]);
+          let avg = 0;
+          for (let k = nbS[i]; k < nbS[i + 1]; k++) avg += cw[k] * rho[nbL[k]];
           const lo = Math.min(M[i], Math.max(SKIN.minFree, avg));
-          if (rho[i] < lo) {
-            rho[i] = lo; if (vel[i] < 0) vel[i] = 0;
-            const k = i * 3;
-            P[k] = D[k] * lo; P[k + 1] = D[k + 1] * lo; P[k + 2] = D[k + 2] * lo;
-          }
+          if (rho[i] < lo) { rho[i] = lo; if (vel[i] < 0) vel[i] = 0; }
         }
       }
     }
   }
+  const _skinPush = new Float64Array(SKIN_FINE.n);
 
   // Write the simulated skin into the mesh (three.js space: y up), with smooth normals.
   function writeSkin(S) {
@@ -881,13 +894,50 @@ uniform float uRadius;`)
     return { group, body, face, eyes, mat, skin };
   }
 
+  const skinTemplateFor = (b) => (b.r < SKIN_COARSE_R && !b.fineSkin ? SKIN_COARSE : SKIN_FINE);
   // Pick the skin resolution for whichever body this blob mesh is now showing, and start it round.
   function attachSkin(m, b) {
-    const T = b.r < SKIN_COARSE_R && !b.fineSkin ? SKIN_COARSE : SKIN_FINE;
+    const T = skinTemplateFor(b);
     if (m.skin.T !== T) { m.skin.geo.dispose(); m.skin = makeSkin(T); m.body.geometry = m.skin.geo; }
     const S = m.skin;
     S.body = b; b.skinS = S; S.rho.fill(1); S.vel.fill(0); S.inf = 0; S.fresh = true;
     S.ox = S.oy = S.oz = S.ovx = S.ovy = S.ovz = 0;
+  }
+
+  // The shape a blob settles into sitting still on open ground. It only depends on the skin
+  // resolution and the blob's sag (not its size), so it's worked out once by letting a test blob
+  // settle somewhere far away from everything.
+  const _restSkins = new Map();
+  function restSkin(T, sag) {
+    const key = `${T === SKIN_FINE ? "f" : "c"}${sag}`;
+    let R = _restSkins.get(key);
+    if (R) return R;
+    const b = newBody(1e6, 1e6, T === SKIN_FINE ? 40 : 20);
+    b.sag = sag; b.fineSkin = T === SKIN_FINE;
+    const S = makeSkin(T);
+    S.body = b; b.skinS = S;
+    for (let f = 0; f < 240; f++) { simulate([b], 1 / 60); stepSkin(S, b, 1 / 60); }
+    S.geo.dispose();
+    R = { rho: S.rho.slice(), vel: S.vel.slice(), inf: S.inf, ax: S.ax, ay: S.ay, az: S.az, ox: S.ox, oy: S.oy, oz: S.oz, ovx: S.ovx, ovy: S.ovy, ovz: S.ovz };
+    _restSkins.set(key, R);
+    return R;
+  }
+  // A blob far enough off screen stops simulating its skin. When it comes back into view, carry on
+  // from its old shape if it was only gone briefly; otherwise give it the shape it would have
+  // settled into by now (instead of starting round and visibly wobbling/sinking back down).
+  function reshowSkin(b, m, away) {
+    if (m.skin.body !== b) return; // never shown yet: it starts round (it's dropping in from the sky)
+    const T = skinTemplateFor(b), changed = m.skin.T !== T;
+    if (changed) attachSkin(m, b);
+    const S = m.skin;
+    S.fresh = true; // its speed changed while hidden: don't read that as a sudden jolt
+    if (!changed && away < 0.5) return;
+    if (b.grounded && !b.touching.length) {
+      const R = restSkin(T, b.sag || 0.66);
+      S.rho.set(R.rho); S.vel.set(R.vel);
+      S.inf = R.inf; S.ax = R.ax; S.ay = R.ay; S.az = R.az;
+      S.ox = R.ox; S.oy = R.oy; S.oz = R.oz; S.ovx = R.ovx; S.ovy = R.ovy; S.ovz = R.ovz;
+    } else if (!changed) attachSkin(m, b); // in the air or bumping into others: start round
   }
 
   function poseBlob(b, m, faceAngle, dt) {
@@ -933,9 +983,12 @@ uniform float uRadius;`)
 
   // HP bars are sprites so they always face the camera. Both halves are "transparent" so they're
   // drawn after the see-through blobs (not under them), and never hidden by anything in front.
+  // Every bar looks the same, so they all share two materials.
+  const hpBgMat = new THREE.SpriteMaterial({ color: "#000000", opacity: 0.6, transparent: true, depthTest: false, depthWrite: false });
+  const hpFgMat = new THREE.SpriteMaterial({ color: "#ff4b4b", transparent: true, depthTest: false, depthWrite: false });
   function makeHpBar() {
-    const bg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#000000", opacity: 0.6, transparent: true, depthTest: false, depthWrite: false }));
-    const fg = new THREE.Sprite(new THREE.SpriteMaterial({ color: "#ff4b4b", transparent: true, depthTest: false, depthWrite: false }));
+    const bg = new THREE.Sprite(hpBgMat);
+    const fg = new THREE.Sprite(hpFgMat);
     bg.frustumCulled = fg.frustumCulled = false;
     bg.renderOrder = 10; fg.renderOrder = 11;
     bg.visible = fg.visible = false;
@@ -949,7 +1002,7 @@ uniform float uRadius;`)
   const PHYS = { gravity: 1700, groundK: 11000, groundDamp: 9, contactK: 9000, contactDamp: 6, wallK: 14000, wallDamp: 10, step: 1 / 120 };
 
   function newBody(x, y, r) {
-    return { x, y, z: r, vx: 0, vy: 0, vz: 0, r, m: r * r, touching: [], grounded: false, desX: 0, desY: 0, accel: 8 };
+    return { x, y, z: r, vx: 0, vy: 0, vz: 0, r, m: r * r, touching: [], grounded: false, desX: 0, desY: 0, accel: 8, near: [], nearSim: -1, nearX: 0, nearY: 0, nearR: 0 };
   }
 
   // Surfaces flatter than this (normal's up component; 0.57 ≈ 55° slope) hold blobs in place.
@@ -994,7 +1047,7 @@ uniform float uRadius;`)
         b.vz -= b.vz * Math.min(1, PHYS.groundDamp * h);
         if (pen > b.r * 0.6) { b.z = b.r * 0.4; b.vz = Math.max(0, b.vz); }
       }
-      for (const o of obstaclesNear(b.x, b.y, b.r)) {
+      for (const o of bodyObstacles(b)) {
         if (flowsThrough(b, o)) continue;
         for (const part of o.solid) {
           const s = partSurface(part, b.x, b.y, b.z);
@@ -1055,8 +1108,26 @@ uniform float uRadius;`)
     for (const b of bodies) { b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h; }
   }
 
+  // Obstacles near a body, for one physics substep. Looking them up is the slow part, so each
+  // body grabs a slightly bigger list once per simulate() call and every substep filters that
+  // (in the same order) instead, until the body moves too far from where it was gathered.
+  const NEAR_PAD = 48, _nearOut = [];
+  let simId = 0;
+  function bodyObstacles(b) {
+    if (b.nearSim !== simId || Math.abs(b.x - b.nearX) > NEAR_PAD - 1 || Math.abs(b.y - b.nearY) > NEAR_PAD - 1 || b.r > b.nearR) {
+      const list = obstaclesNear(b.x, b.y, b.r + NEAR_PAD);
+      b.near.length = list.length;
+      for (let i = 0; i < list.length; i++) b.near[i] = list[i];
+      b.nearSim = simId; b.nearX = b.x; b.nearY = b.y; b.nearR = b.r;
+    }
+    _nearOut.length = 0;
+    for (const o of b.near) if (near(o, b.x, b.y, b.r)) _nearOut.push(o);
+    return _nearOut;
+  }
+
   function simulate(bodies, dt, onTouch) {
     const n = Math.max(1, Math.ceil(dt / PHYS.step));
+    simId++;
     for (let i = 0; i < n; i++) physicsStep(bodies, dt / n, onTouch);
   }
 
@@ -1068,24 +1139,36 @@ uniform float uRadius;`)
     mesh.castShadow = shadow;
     mesh.count = 0;
     mesh.setColorAt(0, tmpColor.set("#ffffff"));
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     scene.add(mesh);
     return mesh;
   }
   function fillPool(pool, items, place) {
     let i = 0;
-    const max = pool.instanceMatrix.count;
+    const max = pool.instanceMatrix.count, m = pool.instanceMatrix.array, col = pool.instanceColor.array;
+    const p = dummy.position, s = dummy.scale;
     for (const it of items) {
       if (i >= max) break;
       place(it, dummy, tmpColor);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      pool.setMatrixAt(i, dummy.matrix);
-      pool.setColorAt(i, tmpColor);
+      // Pool items are never rotated, so the matrix is just scale + position.
+      const o = i * 16;
+      m[o] = s.x; m[o + 1] = 0; m[o + 2] = 0; m[o + 3] = 0;
+      m[o + 4] = 0; m[o + 5] = s.y; m[o + 6] = 0; m[o + 7] = 0;
+      m[o + 8] = 0; m[o + 9] = 0; m[o + 10] = s.z; m[o + 11] = 0;
+      m[o + 12] = p.x; m[o + 13] = p.y; m[o + 14] = p.z; m[o + 15] = 1;
+      col[i * 3] = tmpColor.r; col[i * 3 + 1] = tmpColor.g; col[i * 3 + 2] = tmpColor.b;
       i++;
     }
     pool.count = i;
-    pool.instanceMatrix.needsUpdate = true;
-    pool.instanceColor.needsUpdate = true;
+    // Empty pools are skipped entirely, and only the used part of each buffer is sent to the GPU.
+    pool.visible = i > 0;
+    if (i > 0) {
+      for (const [a, n] of [[pool.instanceMatrix, i * 16], [pool.instanceColor, i * 3]]) {
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, n);
+        a.needsUpdate = true;
+      }
+    }
   }
   const dropPool = makePool(new THREE.MeshStandardMaterial({ roughness: 0.2, emissive: "#222222" }), 1500, true);
   const particlePool = makePool(new THREE.MeshStandardMaterial({ roughness: 0.4 }), 2000);
@@ -1117,7 +1200,8 @@ uniform float uRadius;`)
     nbStart[PUD_NV] = nbList.length;
     // Resting shape: thickest in the middle with a rounded, goopy rim.
     const rest = u.map((x) => Math.pow(Math.max(0, 1 - x * x), 0.35));
-    return { u, ang, seg, rest, nbStart, nbList: new Int32Array(nbList), tris: new Uint16Array(tris) };
+    const cosA = Float64Array.from(ang, Math.cos), sinA = Float64Array.from(ang, Math.sin);
+    return { u, ang, cosA, sinA, seg, rest, nbStart, nbList: new Int32Array(nbList), tris: new Uint16Array(tris) };
   })();
   const puddleGeo = new THREE.BufferGeometry();
   {
@@ -1228,7 +1312,7 @@ uniform float uRadius;`)
 
   function stepPuddle(p, dt, blobs) {
     if (!p.g) initPuddle(p);
-    const g = p.g, { u, ang, seg, rest, nbStart, nbList } = PUD, h = g.h, v = g.v, T = g.thick;
+    const g = p.g, { u, cosA, sinA, rest, nbStart, nbList } = PUD, h = g.h, v = g.v, T = g.thick;
     const dry = Math.min(1, p.life / 0.6);
     const n = Math.max(1, Math.ceil(dt / (1 / 60))), sdt = dt / n;
     for (let it = 0; it < n; it++) {
@@ -1255,10 +1339,13 @@ uniform float uRadius;`)
     for (const b of blobs) {
       if (b.dead || Math.abs(b.x - p.x) > Rp + b.r || Math.abs(b.y - p.y) > Rp + b.r) continue;
       let pushed = 0, rim = 0;
+      const far2 = (b.r * 1.6) ** 2 * (1 + 1e-9); // (cheap early-out; hypot is slow)
       for (let i = 0; i < PUD_NV; i++) {
         if (u[i] >= 1) continue;
         const R = pudR(p, i);
-        const dx = p.x + Math.cos(ang[i]) * R - b.x, dy = p.y + Math.sin(ang[i]) * R - b.y, d = Math.hypot(dx, dy);
+        const dx = p.x + cosA[i] * R - b.x, dy = p.y + sinA[i] * R - b.y;
+        if (dx * dx + dy * dy > far2) continue;
+        const d = Math.hypot(dx, dy);
         if (d > b.r * 1.6) continue;
         if (d > b.r) { rim++; continue; }
         const under = b.z - b.r * Math.sqrt(1 - (d / b.r) ** 2) * 0.9;
@@ -1273,7 +1360,9 @@ uniform float uRadius;`)
       for (let i = 0; i < PUD_NV; i++) {
         if (u[i] >= 1) continue;
         const R = pudR(p, i);
-        const d = Math.hypot(p.x + Math.cos(ang[i]) * R - b.x, p.y + Math.sin(ang[i]) * R - b.y);
+        const dx = p.x + cosA[i] * R - b.x, dy = p.y + sinA[i] * R - b.y;
+        if (dx * dx + dy * dy > far2) continue;
+        const d = Math.hypot(dx, dy);
         if (d > b.r && d <= b.r * 1.6) h[i] = Math.min(h[i] + add, T * 1.6);
       }
     }
@@ -1288,13 +1377,13 @@ uniform float uRadius;`)
   const _pudCol = new THREE.Color(), _pudNear = [];
   function drawPuddles(puddles) {
     const pos = puddleGeo.attributes.position.array, nor = puddleGeo.attributes.normal.array, col = puddleGeo.attributes.color.array;
-    const { u, ang, seg, rest, tris } = PUD;
+    const { cosA, sinA, rest, tris } = PUD;
     for (const p of puddles) if (!p.g) initPuddle(p);
     let np = 0;
     for (const p of puddles) {
       if (np >= PUD_MAX) break;
       const g = p.g, dry = Math.min(1, p.life / 0.6), o = np * PUD_NV;
-      _pudCol.set(p.color);
+      setCol(_pudCol, p.color);
       // Overlapping puddles of the same goo on the same floor merge into one pool.
       const Rp = p.r * (p.size ?? 1) * g.spread * 1.15;
       _pudNear.length = 0;
@@ -1305,12 +1394,15 @@ uniform float uRadius;`)
       }
       for (let i = 0; i < PUD_NV; i++) {
         const R = pudR(p, i), j = (o + i) * 3;
-        const x = p.x + Math.cos(ang[i]) * R, y = p.y + Math.sin(ang[i]) * R;
+        const x = p.x + cosA[i] * R, y = p.y + sinA[i] * R;
         let top = g.base[i] + 0.6 + Math.max(0, rest[i] * g.thick + g.h[i]) * dry;
         // Where the other goo is higher, tuck this surface just under it (hidden); where this one
         // is higher, swell it a little near the seam so the two blend into each other smoothly.
         let sunk = false, fill = 0;
         for (const q of _pudNear) {
+          // q's goo can't reach within k of this top here: it changes nothing, so skip the maths.
+          const k0 = Math.min(g.thick, q.g.thick) * 0.6;
+          if (k0 > 0 && q.g.level + 0.6 + q.g.thick * Math.min(1, q.life / 0.6) <= top - k0) continue;
           const b = pudTopAt(q, x, y);
           if (b < 0) continue;
           if (b > top) { top = b - 1.5; sunk = true; break; }
@@ -1339,8 +1431,15 @@ uniform float uRadius;`)
       np++;
     }
     puddleGeo.setDrawRange(0, np * tris.length);
-    for (const name of ["position", "normal", "color"]) {
-      puddleGeo.attributes[name].needsUpdate = true;
+    // Only send the puddles in use to the GPU (and nothing at all when there are none).
+    puddleMesh.visible = puddleDepth.visible = np > 0;
+    if (np > 0) {
+      for (const name of ["position", "normal", "color"]) {
+        const a = puddleGeo.attributes[name];
+        a.clearUpdateRanges();
+        a.addUpdateRange(0, np * PUD_NV * 3);
+        a.needsUpdate = true;
+      }
     }
   }
   const ringGeo = new THREE.RingGeometry(0.82, 1, 48);
@@ -1366,7 +1465,7 @@ uniform float uRadius;`)
         dummy.scale.set(w, w, boltA.distanceTo(boltB));
         dummy.updateMatrix();
         boltPool.setMatrixAt(n, dummy.matrix);
-        boltPool.setColorAt(n, tmpColor.set(i % 2 ? "#fff36b" : "#ffffff"));
+        boltPool.setColorAt(n, setCol(tmpColor, i % 2 ? "#fff36b" : "#ffffff"));
       }
     }
     dummy.rotation.set(0, 0, 0);
@@ -1532,7 +1631,10 @@ uniform float uRadius;`)
   let titleHop = 0.5;
 
   function newPlayer() {
-    return Object.assign(newBody(CX, CY, 18), {
+    // (Spread, not Object.assign: adding this many properties to an existing object puts it in
+    // V8's slow dictionary mode, which made every physics access several times slower.)
+    return {
+      ...newBody(CX, CY, 18),
       fineSkin: true, // the player grows, so always use the detailed skin
       baseR: 18, hp: 100, maxHp: 100, speed: 220, speedMult: 1, accel: 10,
       fireDelay: 0.45, fireTimer: 0, dmg: 10, dmgMult: 1, shots: 1, pierce: 0,
@@ -1540,7 +1642,7 @@ uniform float uRadius;`)
       bounces: 0, homing: 0, crit: 0, luck: 1, sticky: 0, orbiters: 0, trail: 0, thorns: 0, airJumps: 0, jumpsLeft: 0, lives: 0,
       cdMult: 1, cd: { dash: 0, pound: 0, nova: 0, puddle: 0 }, dash: null, pound: null, trailTimer: 0, orbs: [], rareT: { lightning: 1, meteor: 1, frost: 1, blackhole: 1 },
       juice: 0, totalJuice: 0, size: 18, level: 1, xpNeeded: 10, invuln: 0, upgrades: {}, flow: true,
-    });
+    };
   }
 
   function reset() {
@@ -1572,13 +1674,14 @@ uniform float uRadius;`)
     }
     const hpScale = 1 + (state.wave - 1) * 0.18;
     const hp = t.hp * hpScale * scale;
-    const e = Object.assign(newBody(x, y, r), {
+    const e = {
+      ...newBody(x, y, r),
       type, hp, maxHp: hp, speed: t.speed * rand(0.9, 1.1), accel: t.accel || 6,
       dmg: t.dmg * (1 + (state.wave - 1) * 0.08), juice: t.juice * scale * (1 + (state.wave - 1) * 0.15), color: t.color, boss: t.boss,
       ranged: t.ranged, bomber: t.bomber, gulper: t.gulper, atkTimer: rand(2, 4), splits: t.splits && scale >= 1, hop: t.hop, hopTimer: rand(0.3, 1.2),
       shootTimer: rand(1, 3), flash: 0, face: 0, slowT: 0, slowAmt: 0, orbCd: 0, sag: t.sag,
       mesh: makeBlob(t.color), hpBar: makeHpBar(),
-    });
+    };
     e.z = scale < 1 ? r : rand(250, 450);
     state.enemies.push(e);
     return e;
@@ -1586,7 +1689,7 @@ uniform float uRadius;`)
 
   function destroyEnemy(e) {
     removeBlob(e.mesh);
-    for (const s of [e.hpBar.bg, e.hpBar.fg]) { scene.remove(s); s.material.dispose(); }
+    scene.remove(e.hpBar.bg, e.hpBar.fg);
   }
 
   function pickEnemyType() {
@@ -2506,12 +2609,17 @@ uniform float uRadius;`)
         const S = e.mesh.skin;
         _cullSph.center.set(e.x, e.z, e.y); _cullSph.radius = e.r * 2 + BLOB_CULL_PAD;
         if (_frustum.intersectsSphere(_cullSph)) {
-          if (S.hidden) { S.hidden = false; S.body = null; e.mesh.group.visible = true; }
+          if (S.hidden) { S.hidden = false; e.mesh.group.visible = true; reshowSkin(e, e.mesh, state.time - S.hiddenAt); }
           poseBlob(e, e.mesh, e.face, dt);
-        } else if (!S.hidden) { S.hidden = true; e.mesh.group.visible = false; }
-        if (e.frozenT > 0) e.mesh.mat.emissive.set("#3a8fb8");
-        else if (e.slowT > 0) e.mesh.mat.emissive.set("#1d5a2c");
-        else e.mesh.mat.emissive.set(e.color).multiplyScalar(0.25);
+        } else {
+          if (!S.hidden) { S.hidden = true; S.hiddenAt = state.time; e.mesh.group.visible = false; }
+          // Far out of view: its HP bar can't be seen either, so don't draw it.
+          e.hpBar.bg.visible = e.hpBar.fg.visible = false;
+          continue;
+        }
+        if (e.frozenT > 0) setCol(e.mesh.mat.emissive, "#3a8fb8");
+        else if (e.slowT > 0) setCol(e.mesh.mat.emissive, "#1d5a2c");
+        else setCol(e.mesh.mat.emissive, e.color).multiplyScalar(0.25);
         const show = e.boss || e.hp < e.maxHp;
         const { bg, fg } = e.hpBar;
         const frac = clamp(e.hp / e.maxHp, 0, 1);
@@ -2527,21 +2635,21 @@ uniform float uRadius;`)
         }
       }
 
-      fillPool(dropPool, state.drops, (j, o, c) => { o.position.set(j.x, j.h, j.y); o.scale.setScalar(5); c.set(j.color); });
-      fillPool(particlePool, state.particles, (p, o, c) => { o.position.set(p.x, p.h, p.y); o.scale.setScalar(p.r * clamp(p.life * 2, 0, 1)); c.set(p.color); });
-      fillPool(bulletPool, state.bullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set(b.crit ? "#fff36b" : "#b5ffc5"); });
-      fillPool(enemyBulletPool, state.enemyBullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); c.set(b.color || "#d6a8ff"); });
-      fillPool(orbPool, player.orbs, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.set(b.r * 1.15, b.r * 0.85, b.r * 1.15); c.set("#7dff9a"); });
+      fillPool(dropPool, state.drops, (j, o, c) => { o.position.set(j.x, j.h, j.y); o.scale.setScalar(5); setCol(c, j.color); });
+      fillPool(particlePool, state.particles, (p, o, c) => { o.position.set(p.x, p.h, p.y); o.scale.setScalar(p.r * clamp(p.life * 2, 0, 1)); setCol(c, p.color); });
+      fillPool(bulletPool, state.bullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); setCol(c, b.crit ? "#fff36b" : "#b5ffc5"); });
+      fillPool(enemyBulletPool, state.enemyBullets, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.setScalar(b.r); setCol(c, b.color || "#d6a8ff"); });
+      fillPool(orbPool, player.orbs, (b, o, c) => { o.position.set(b.x, b.h, b.y); o.scale.set(b.r * 1.15, b.r * 0.85, b.r * 1.15); setCol(c, "#7dff9a"); });
       drawPuddles(state.puddles);
-      fillPool(ringPool, state.rings, (r, o, c) => { o.position.set(r.x, 4, r.y); o.scale.set(r.r, 1, r.r); c.set(r.color); });
-      fillPool(meteorPool, state.meteors, (m, o, c) => { o.position.set(m.x, m.h, m.y); o.scale.set(m.r, m.r * 1.3, m.r); c.set("#7dff9a"); });
+      fillPool(ringPool, state.rings, (r, o, c) => { o.position.set(r.x, 4, r.y); o.scale.set(r.r, 1, r.r); setCol(c, r.color); });
+      fillPool(meteorPool, state.meteors, (m, o, c) => { o.position.set(m.x, m.h, m.y); o.scale.set(m.r, m.r * 1.3, m.r); setCol(c, "#7dff9a"); });
       fillPool(holePool, state.holes, (h, o, c) => {
         const s = 45 * Math.min(1, (h.maxLife - h.life) * 4, h.life * 3) * (1 + 0.08 * Math.sin(state.time * 20));
-        o.position.set(h.x, 40, h.y); o.scale.setScalar(s); c.set("#1a0630");
+        o.position.set(h.x, 40, h.y); o.scale.setScalar(s); setCol(c, "#1a0630");
       });
       fillPool(holeDiscPool, state.holes, (h, o, c) => {
         const s = h.r * Math.min(1, (h.maxLife - h.life) * 4, h.life * 3);
-        o.position.set(h.x, 3, h.y); o.scale.set(s, 1, s); c.set("#6a2bb8");
+        o.position.set(h.x, 3, h.y); o.scale.set(s, 1, s); setCol(c, "#6a2bb8");
       });
       drawBolts(state.bolts);
       for (const n of state.dmgNums) {
@@ -2566,29 +2674,42 @@ uniform float uRadius;`)
     renderer.render(scene, camera);
   }
 
+  // The HUD is redrawn every frame, but most of it rarely changes: only touch the page when a
+  // value actually differs from what's already shown (DOM writes trigger style/layout work).
+  const _hudEls = {};
+  function hudSet(el, key, value) {
+    if (typeof el === "string") el = _hudEls[el] || (_hudEls[el] = $(el));
+    const last = el._hud || (el._hud = {});
+    if (last[key] === value) return;
+    last[key] = value;
+    if (key === "text") el.textContent = value;
+    else if (key === "html") el.innerHTML = value;
+    else if (key === "hidden" || key === "ready") el.classList.toggle(key, value);
+    else el.style[key] = value;
+  }
   function updateHud() {
-    $("hp-fill").style.width = `${clamp(player.hp / player.maxHp, 0, 1) * 100}%`;
-    $("hp-text").textContent = `HP ${Math.ceil(Math.max(0, player.hp))} / ${player.maxHp}`;
-    $("xp-fill").style.width = `${(player.juice / player.xpNeeded) * 100}%`;
-    $("xp-text").textContent = `Lv ${player.level}  —  Juice ${Math.floor(player.juice)} / ${player.xpNeeded}`;
+    hudSet("hp-fill", "width", `${clamp(player.hp / player.maxHp, 0, 1) * 100}%`);
+    hudSet("hp-text", "text", `HP ${Math.ceil(Math.max(0, player.hp))} / ${player.maxHp}`);
+    hudSet("xp-fill", "width", `${(player.juice / player.xpNeeded) * 100}%`);
+    hudSet("xp-text", "text", `Lv ${player.level}  —  Juice ${Math.floor(player.juice)} / ${player.xpNeeded}`);
     // Boss health bar across the top while a boss is alive.
     const boss = state.enemies.find((e) => e.boss && !e.dead);
-    $("boss-bar").classList.toggle("hidden", !boss);
+    hudSet("boss-bar", "hidden", !boss);
     if (boss) {
-      $("boss-fill").style.width = `${clamp(boss.hp / boss.maxHp, 0, 1) * 100}%`;
-      $("boss-text").textContent = `${boss.type === "finalBoss" ? "Final Boss" : "Boss"}  ${Math.ceil(Math.max(0, boss.hp))} / ${Math.ceil(boss.maxHp)}`;
+      hudSet("boss-fill", "width", `${clamp(boss.hp / boss.maxHp, 0, 1) * 100}%`);
+      hudSet("boss-text", "text", `${boss.type === "finalBoss" ? "Final Boss" : "Boss"}  ${Math.ceil(Math.max(0, boss.hp))} / ${Math.ceil(boss.maxHp)}`);
     }
     const t = Math.floor(state.time);
-    $("stats").innerHTML = `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>${DIFFICULTIES[difficulty].name} &middot; Squished: ${state.kills} &middot; Size: ${Math.round(Math.min(MAX_R, player.size || player.r))}<br>Area: ${biomeAt(player.x, player.y)}` +
-      (player.lives ? `<br>Extra lives: ${player.lives}` : "");
+    hudSet("stats", "html", `Wave ${state.wave} &middot; ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}<br>${DIFFICULTIES[difficulty].name} &middot; Squished: ${state.kills} &middot; Size: ${Math.round(Math.min(MAX_R, player.size || player.r))}<br>Area: ${biomeAt(player.x, player.y)}` +
+      (player.lives ? `<br>Extra lives: ${player.lives}` : ""));
     for (const a of ABILITIES) {
       const l = player.upgrades[a.id] || 0, slot = abilitySlots[a.id];
-      slot.el.style.display = l ? "" : "none";
+      hudSet(slot.el, "display", l ? "" : "none");
       if (!l) continue;
       const cd = player.cd[a.id];
-      slot.cd.style.height = `${clamp(cd / (a.cd(l) * player.cdMult), 0, 1) * 100}%`;
-      slot.time.textContent = cd > 0 ? cd.toFixed(1) : "";
-      slot.el.classList.toggle("ready", cd <= 0);
+      hudSet(slot.cd, "height", `${clamp(cd / (a.cd(l) * player.cdMult), 0, 1) * 100}%`);
+      hudSet(slot.time, "text", cd > 0 ? cd.toFixed(1) : "");
+      hudSet(slot.el, "ready", cd <= 0);
     }
   }
 
@@ -2677,8 +2798,12 @@ uniform float uRadius;`)
     reset();
     renderUpgradeIcons();
     // Compile every shader now (including effects that haven't shown up yet, like meteors and
-    // black holes), so they don't cause a stutter the first time they appear mid-fight.
+    // black holes, puddles and HP bars), so they don't cause a stutter the first time they appear
+    // mid-fight. No enemy (so no HP bar) exists yet, so add a pair of bars just for this.
+    const warmBars = [new THREE.Sprite(hpBgMat), new THREE.Sprite(hpFgMat)];
+    scene.add(...warmBars);
     renderer.compile(scene, camera);
+    scene.remove(...warmBars);
   }
   $("start-btn").onclick = start;
   $("restart-btn").onclick = start;
