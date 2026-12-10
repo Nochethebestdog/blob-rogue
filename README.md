@@ -15,8 +15,7 @@ python3 build.py
 | Control | Action |
 | --- | --- |
 | WASD | Move (relative to the camera) |
-| Mouse | Aim |
-| Move mouse | Aim (goo auto-fires at your cursor) |
+| Mouse | Aim (goo auto-fires at your cursor) |
 | Space | Jump (land on a blob to stomp it!) |
 | Shift / Q / E / R | Use abilities (unlocked by leveling up) |
 | ← / → | Spin the camera |
