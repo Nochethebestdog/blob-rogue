@@ -181,35 +181,39 @@ import(threeSource).then((THREE) => {
     tuft: { geo: new THREE.ConeGeometry(4, 18, 4).translate(0, 9, 0), mat: new THREE.MeshStandardMaterial({ flatShading: true }), cast: false, receive: false },
     flower: { geo: new THREE.SphereGeometry(5, 6, 4).translate(0, 6, 0), mat: new THREE.MeshStandardMaterial({ emissive: "#222222" }), cast: false, receive: false },
   };
-  for (const L of Object.values(LAYERS)) { L.cap = 0; L.mesh = null; }
-
-  // Each chunk keeps its own matrices/colors; the visible instanced meshes are rebuilt from the loaded chunks.
-  function rebuildLayers() {
-    for (const [name, L] of Object.entries(LAYERS)) {
-      let total = 0;
-      for (const c of chunks.values()) total += c.inst[name] ? c.inst[name].n : 0;
-      if (total > L.cap) {
-        if (L.mesh) { scene.remove(L.mesh); L.mesh.dispose(); }
-        L.cap = Math.ceil(total * 1.5) + 16;
-        L.mesh = new THREE.InstancedMesh(L.geo, L.mat, L.cap);
-        L.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(L.cap * 3), 3);
-        L.mesh.castShadow = L.cast; L.mesh.receiveShadow = L.receive;
-        L.mesh.frustumCulled = false;
-        scene.add(L.mesh);
-      }
-      if (!L.mesh) continue;
-      let n = 0;
-      for (const c of chunks.values()) {
-        const d = c.inst[name];
-        if (!d) continue;
-        L.mesh.instanceMatrix.array.set(d.m, n * 16);
-        L.mesh.instanceColor.array.set(d.c, n * 3);
-        n += d.n;
-      }
-      L.mesh.count = n;
-      L.mesh.instanceMatrix.needsUpdate = true;
-      L.mesh.instanceColor.needsUpdate = true;
+  // Each chunk gets its own instanced meshes with a tight bounding sphere, so three.js skips
+  // chunks that are off screen (and outside the sun's shadow area) instead of drawing the whole map.
+  const _chunkBox = new THREE.Box3(), _partBox = new THREE.Box3(), _partSph = new THREE.Sphere(), _instM = new THREE.Matrix4();
+  function buildChunkMeshes(chunk) {
+    chunk.meshes = {};
+    for (const name in chunk.inst) {
+      const L = LAYERS[name], d = chunk.inst[name];
+      if (!d.n) continue;
+      const mesh = new THREE.InstancedMesh(L.geo, L.mat, d.n);
+      mesh.instanceMatrix = new THREE.InstancedBufferAttribute(d.m, 16);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(d.c, 3);
+      mesh.castShadow = L.cast; mesh.receiveShadow = L.receive;
+      chunkMeshBounds(mesh, L.geo, d);
+      scene.add(mesh);
+      chunk.meshes[name] = mesh;
     }
+  }
+  // Bounds of the pieces that are still there (melted ones have all-zero matrices).
+  function chunkMeshBounds(mesh, geo, d) {
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    _chunkBox.makeEmpty();
+    for (let i = 0; i < d.n; i++) {
+      if (d.m[i * 16 + 15] === 0) continue;
+      _partSph.copy(geo.boundingSphere).applyMatrix4(_instM.fromArray(d.m, i * 16));
+      _chunkBox.union(_partSph.getBoundingBox(_partBox));
+    }
+    mesh.boundingSphere = mesh.boundingSphere || new THREE.Sphere();
+    if (_chunkBox.isEmpty()) mesh.boundingSphere.set(new THREE.Vector3(), 0);
+    else _chunkBox.getBoundingSphere(mesh.boundingSphere);
+  }
+  function disposeChunkMeshes(chunk) {
+    for (const name in chunk.meshes || {}) { const m = chunk.meshes[name]; scene.remove(m); m.dispose(); }
+    chunk.meshes = {};
   }
 
   // Big regions share a biome so the world has distinct areas to explore.
@@ -326,7 +330,11 @@ import(threeSource).then((THREE) => {
   // Obstacles melted by Acid Skin stay gone, even when their chunk is unloaded and rebuilt.
   const dissolved = new Set();
   function removeObstacle(chunk, o) {
-    for (const [layer, i] of o.parts) chunk.inst[layer].m.fill(0, i * 16, i * 16 + 16);
+    for (const [layer, i] of o.parts) {
+      chunk.inst[layer].m.fill(0, i * 16, i * 16 + 16);
+      const mesh = chunk.meshes && chunk.meshes[layer];
+      if (mesh) mesh.instanceMatrix.needsUpdate = true;
+    }
     chunk.obstacles.splice(chunk.obstacles.indexOf(o), 1);
   }
   function dissolveObstacle(o) {
@@ -334,7 +342,6 @@ import(threeSource).then((THREE) => {
     if (!chunk || !chunk.obstacles.includes(o)) return;
     dissolved.add(o.id);
     removeObstacle(chunk, o);
-    rebuildLayers();
   }
 
   // Load chunks near (x, y) and unload far ones. `budget` limits how many new chunks are built per call.
@@ -347,17 +354,20 @@ import(threeSource).then((THREE) => {
         if (d < radius + CHUNK * 0.71 && !chunks.has(chunkKey(cx, cy))) want.push([d, cx, cy]);
       }
     }
-    let changed = false;
     want.sort((a, b) => a[0] - b[0]);
-    for (const [, cx, cy] of want.slice(0, budget)) { chunks.set(chunkKey(cx, cy), genChunk(cx, cy)); changed = true; }
-    for (const [k, c] of chunks) {
-      if (Math.hypot((c.cx + 0.5) * CHUNK - x, (c.cy + 0.5) * CHUNK - y) > radius + CHUNK * 1.8) { chunks.delete(k); changed = true; }
+    for (const [, cx, cy] of want.slice(0, budget)) {
+      const c = genChunk(cx, cy);
+      buildChunkMeshes(c);
+      chunks.set(chunkKey(cx, cy), c);
     }
-    if (changed) rebuildLayers();
+    for (const [k, c] of chunks) {
+      if (Math.hypot((c.cx + 0.5) * CHUNK - x, (c.cy + 0.5) * CHUNK - y) > radius + CHUNK * 1.8) { disposeChunkMeshes(c); chunks.delete(k); }
+    }
   }
 
   function resetWorld(seed) {
     worldSeed = seed;
+    for (const c of chunks.values()) disposeChunkMeshes(c);
     chunks.clear();
     dissolved.clear();
     updateChunks(CX, CY, 3000, Infinity);
@@ -433,6 +443,25 @@ import(threeSource).then((THREE) => {
     const e = (k0 * (k0 - 1)) / k1;
     if (below > e) return { d: below, nx: 0, ny: 0, nz: -1 };
     return { d: e, nx: gx / k1, ny: gy / k1, nz: gz / k1 };
+  }
+  // Just the signed distance from partSurface (no normal, no allocation) for hot loops.
+  function partDist(p, x, y, z) {
+    if (p.type === "hull") {
+      const P = p.planes;
+      let best = -Infinity;
+      for (let i = 0; i < P.length; i += 4) {
+        const v = P[i] * x + P[i + 1] * y + P[i + 2] * z - P[i + 3];
+        if (v > best) best = v;
+      }
+      return best;
+    }
+    const dx = x - p.x, dy = y - p.y, dz = z - p.cz, L = Math.hypot(dx, dy) || 1e-6;
+    const below = -dz;
+    if (below > 0 && L > p.rx) return Math.hypot(L - p.rx, below);
+    const rx2 = p.rx * p.rx, rz2 = p.rz * p.rz;
+    const k0 = Math.hypot(L / p.rx, dz / p.rz), k1 = Math.hypot(dx / rx2, dy / rx2, dz / rz2) || 1e-6;
+    const e = (k0 * (k0 - 1)) / k1;
+    return below > e ? below : e;
   }
   // Height of a part's top surface straight above (x, y), or -Infinity if (x, y) isn't under it.
   function partTop(p, x, y) {
@@ -574,7 +603,8 @@ uniform float uRadius;`)
     return mat;
   }
 
-  const sphereGeo = new THREE.SphereGeometry(1, 32, 24);
+  // Eyes, bullets, particles and drops are small on screen, so a lighter sphere looks the same.
+  const sphereGeo = new THREE.SphereGeometry(1, 20, 14);
   const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: "#ffffff", transparent: true, opacity: BLOB_OPACITY, roughness: 0.3 });
   const pupilMat = new THREE.MeshStandardMaterial({ color: "#111111", transparent: true, opacity: BLOB_OPACITY, roughness: 0.2 });
 
@@ -639,7 +669,7 @@ uniform float uRadius;`)
     const geo = T.geo.clone();
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
     return {
-      T, geo, rho: new Float32Array(T.n).fill(1), vel: new Float32Array(T.n), max: new Float32Array(T.n),
+      T, geo, rho: new Float32Array(T.n).fill(1), vel: new Float32Array(T.n), max: new Float32Array(T.n), P: new Float64Array(T.n * 3),
       nrm: new Float32Array(T.n * 3), inf: 0, ax: 0, ay: 0, az: PHYS.gravity, pvx: 0, pvy: 0, pvz: 0, fresh: true,
       // The goo's center can slosh away from the physics ball's center (in radii): it sinks when
       // resting so the blob settles and spreads, and swings behind when the blob is shoved.
@@ -656,7 +686,7 @@ uniform float uRadius;`)
     for (const o of obstaclesNear(cx, cy, reach)) {
       if (flowsThrough(b, o)) continue; // the shader wraps goo around these instead
       for (const part of o.solid) {
-        const d0 = partSurface(part, cx, cy, cz).d;
+        const d0 = partDist(part, cx, cy, cz);
         if (d0 > reach || d0 < 0) continue; // (center inside it: can't tell which way is out, so skip)
         // Sphere-trace each ray: step forward by the distance to the surface until we touch it.
         for (let i = 0; i < n; i++) {
@@ -665,7 +695,7 @@ uniform float uRadius;`)
           for (let k = 0; k < 10 && t < lim; k++) {
             if (d < 0.75) break;
             t += d;
-            d = partSurface(part, cx + dx * t, cy + dy * t, cz + dz * t).d;
+            d = partDist(part, cx + dx * t, cy + dy * t, cz + dz * t);
           }
           if (t < lim && d < 0.75) M[i] = Math.max(0.2, t / r);
         }
@@ -674,7 +704,7 @@ uniform float uRadius;`)
     // Other blobs: the two goos meet at a shared curved wall, like soap bubbles. The smaller blob
     // has more pressure, so it bulges into the bigger one (which flattens more); equal blobs meet flat.
     for (const c of b.touching) {
-      const o = c.o, os = o.skinS, ox = os ? os.cx : o.x, oy = os ? os.cy : o.y, oz = os ? os.cz : o.z;
+      const os = c.o.skinS && !c.o.skinS.hidden ? c.o.skinS : null, o = c.o, ox = os ? os.cx : o.x, oy = os ? os.cy : o.y, oz = os ? os.cz : o.z;
       let nx = ox - cx, ny = oy - cy, nz = oz - cz;
       const dist = Math.hypot(nx, ny, nz);
       if (dist < 1e-3) continue;
@@ -705,7 +735,7 @@ uniform float uRadius;`)
   }
 
   function stepSkin(S, b, dt) {
-    const T = S.T, D = T.dirs, n = T.n, rho = S.rho, vel = S.vel, M = S.max, W = T.w, nbS = T.nbStart, nbL = T.nbList, lap0 = T.lap0;
+    const T = S.T, D = T.dirs, n = T.n, rho = S.rho, vel = S.vel, M = S.max, W = T.w, nbS = T.nbStart, nbL = T.nbList, lap0 = T.lap0, P = S.P;
     // What the goo "feels": the body's acceleration minus gravity. Resting on the ground that's
     // straight up (so it sags), while flying it's zero (no sag), and landings/bumps are big kicks.
     if (S.fresh) { S.pvx = b.vx; S.pvy = b.vy; S.pvz = b.vz; S.fresh = false; }
@@ -743,10 +773,12 @@ uniform float uRadius;`)
       // Keep volume: a direct push plus a slow correction for what's left (too fast would pump).
       S.inf = clamp(S.inf + (1 - V) * SKIN.volume * h, -0.3, 0.9);
       const target = 1 + clamp(S.inf + (1 - V) * 0.3, -0.3, 1);
+      // Each skin point's position (direction * distance), shared by all its neighbours' sums below.
+      for (let i = 0, k = 0; i < n; i++, k += 3) { const r = rho[i]; P[k] = D[k] * r; P[k + 1] = D[k + 1] * r; P[k + 2] = D[k + 2] * r; }
       for (let i = 0; i < n; i++) {
         // Surface tension: how far the neighbours' average point sits outward along this direction.
         let x = 0, y = 0, z = 0;
-        for (let k = nbS[i]; k < nbS[i + 1]; k++) { const j = nbL[k], r = rho[j]; x += D[j * 3] * r; y += D[j * 3 + 1] * r; z += D[j * 3 + 2] * r; }
+        for (let k = nbS[i]; k < nbS[i + 1]; k++) { const j = nbL[k] * 3; x += P[j]; y += P[j + 1]; z += P[j + 2]; }
         const dx = D[i * 3], dy = D[i * 3 + 1], dz = D[i * 3 + 2];
         const bend = (x * dx + y * dy + z * dz) / (nbS[i + 1] - nbS[i]) - rho[i] * (1 + lap0[i]);
         const push = dx * gx + dy * gy + dz * gz;
@@ -758,6 +790,8 @@ uniform float uRadius;`)
         if (p > M[i]) { p = M[i]; if (vel[i] > 0) vel[i] = 0; }
         if (p < 0.2) { p = 0.2; if (vel[i] < 0) vel[i] = 0; }
         rho[i] = p;
+        const k = i * 3;
+        P[k] = D[k] * p; P[k + 1] = D[k + 1] * p; P[k + 2] = D[k + 2] * p;
       }
       // Free goo never caves in toward the center and never folds inward into a groove: it can
       // be flat or bulge out, but only something pressing on it can dent it. Without this, big
@@ -766,10 +800,14 @@ uniform float uRadius;`)
         for (let i = 0; i < n; i++) {
           if (rho[i] >= M[i] - 1e-4) continue;
           let x = 0, y = 0, z = 0;
-          for (let k = nbS[i]; k < nbS[i + 1]; k++) { const j = nbL[k], r = rho[j]; x += D[j * 3] * r; y += D[j * 3 + 1] * r; z += D[j * 3 + 2] * r; }
+          for (let k = nbS[i]; k < nbS[i + 1]; k++) { const j = nbL[k] * 3; x += P[j]; y += P[j + 1]; z += P[j + 2]; }
           const avg = (x * D[i * 3] + y * D[i * 3 + 1] + z * D[i * 3 + 2]) / (nbS[i + 1] - nbS[i]);
           const lo = Math.min(M[i], Math.max(SKIN.minFree, avg));
-          if (rho[i] < lo) { rho[i] = lo; if (vel[i] < 0) vel[i] = 0; }
+          if (rho[i] < lo) {
+            rho[i] = lo; if (vel[i] < 0) vel[i] = 0;
+            const k = i * 3;
+            P[k] = D[k] * lo; P[k + 1] = D[k + 1] * lo; P[k + 2] = D[k + 2] * lo;
+          }
         }
       }
     }
@@ -785,13 +823,20 @@ uniform float uRadius;`)
       const ux = D[b * 3] * rho[b] - ax, uy = D[b * 3 + 2] * rho[b] - ay, uz = D[b * 3 + 1] * rho[b] - az;
       const vx = D[c * 3] * rho[c] - ax, vy = D[c * 3 + 2] * rho[c] - ay, vz = D[c * 3 + 1] * rho[c] - az;
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      for (const v of [a, b, c]) { N[v * 3] += nx; N[v * 3 + 1] += ny; N[v * 3 + 2] += nz; }
+      N[a * 3] += nx; N[a * 3 + 1] += ny; N[a * 3 + 2] += nz;
+      N[b * 3] += nx; N[b * 3 + 1] += ny; N[b * 3 + 2] += nz;
+      N[c * 3] += nx; N[c * 3 + 1] += ny; N[c * 3 + 2] += nz;
+    }
+    // Normalize once per point (several mesh vertices can share a point along the sphere's seam).
+    for (let k = 0; k < n * 3; k += 3) {
+      const L = Math.sqrt(N[k] * N[k] + N[k + 1] * N[k + 1] + N[k + 2] * N[k + 2]) || 1;
+      N[k] /= L; N[k + 1] /= L; N[k + 2] /= L;
     }
     const pos = S.geo.attributes.position.array, nor = S.geo.attributes.normal.array;
     for (let j = 0; j < map.length; j++) {
-      const i = map[j], k = i * 3, L = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1;
+      const i = map[j], k = i * 3;
       pos[j * 3] = D[k] * rho[i]; pos[j * 3 + 1] = D[k + 2] * rho[i]; pos[j * 3 + 2] = D[k + 1] * rho[i];
-      nor[j * 3] = N[k] / L; nor[j * 3 + 1] = N[k + 1] / L; nor[j * 3 + 2] = N[k + 2] / L;
+      nor[j * 3] = N[k]; nor[j * 3 + 1] = N[k + 1]; nor[j * 3 + 2] = N[k + 2];
     }
     S.geo.attributes.position.needsUpdate = true;
     S.geo.attributes.normal.needsUpdate = true;
@@ -808,8 +853,7 @@ uniform float uRadius;`)
       if (d <= c) continue;
       const wi = (d - c) * (d - c);
       w += wi; r += rho[i] * wi;
-      const L = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1;
-      nx += (N[k] / L) * wi; ny += (N[k + 1] / L) * wi; nz += (N[k + 2] / L) * wi;
+      nx += N[k] * wi; ny += N[k + 1] * wi; nz += N[k + 2] * wi;
     }
     r = w > 0 ? r / w : 1;
     const L = Math.hypot(nx, ny, nz);
@@ -1284,7 +1328,9 @@ uniform float uRadius;`)
         const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
         const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
         const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        for (const k of [a, b, c]) { nor[k] += nx; nor[k + 1] += ny; nor[k + 2] += nz; }
+        nor[a] += nx; nor[a + 1] += ny; nor[a + 2] += nz;
+        nor[b] += nx; nor[b + 1] += ny; nor[b + 2] += nz;
+        nor[c] += nx; nor[c + 1] += ny; nor[c + 2] += nz;
       }
       for (let i = 0; i < PUD_NV; i++) {
         const j = (o + i) * 3, L = Math.hypot(nor[j], nor[j + 1], nor[j + 2]) || 1;
@@ -1347,7 +1393,7 @@ uniform float uRadius;`)
     sun.position.set(tx + 400, 1000, ty + 300);
     sun.target.position.set(tx, 0, ty);
     followGround(tx, ty);
-    updateChunks(tx, ty, 2600 + distance * 0.5);
+    updateChunks(tx, ty, 2600 + distance * 0.5, 1); // one new chunk per frame keeps loading smooth
   }
 
   // ---------- Aim (mouse ray onto the ground) ----------
@@ -2438,6 +2484,10 @@ uniform float uRadius;`)
   }
 
   // ---------- Render ----------
+  // Blobs well outside the view (with room for their shadows) skip their skin simulation and are
+  // hidden; they start round again before they come into view.
+  const _frustum = new THREE.Frustum(), _projM = new THREE.Matrix4(), _cullSph = new THREE.Sphere();
+  const BLOB_CULL_PAD = 400;
   function render(dt) {
     for (const c of clouds) if ((c.position.x += dt * 12) > 6500) c.position.x -= 13000;
 
@@ -2450,8 +2500,15 @@ uniform float uRadius;`)
       poseBlob(player, playerMesh, aimAngle, dt);
 
 
+      camera.updateMatrixWorld();
+      _frustum.setFromProjectionMatrix(_projM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       for (const e of state.enemies) {
-        poseBlob(e, e.mesh, e.face, dt);
+        const S = e.mesh.skin;
+        _cullSph.center.set(e.x, e.z, e.y); _cullSph.radius = e.r * 2 + BLOB_CULL_PAD;
+        if (_frustum.intersectsSphere(_cullSph)) {
+          if (S.hidden) { S.hidden = false; S.body = null; e.mesh.group.visible = true; }
+          poseBlob(e, e.mesh, e.face, dt);
+        } else if (!S.hidden) { S.hidden = true; e.mesh.group.visible = false; }
         if (e.frozenT > 0) e.mesh.mat.emissive.set("#3a8fb8");
         else if (e.slowT > 0) e.mesh.mat.emissive.set("#1d5a2c");
         else e.mesh.mat.emissive.set(e.color).multiplyScalar(0.25);
@@ -2619,6 +2676,9 @@ uniform float uRadius;`)
     cam.yaw = 0;
     reset();
     renderUpgradeIcons();
+    // Compile every shader now (including effects that haven't shown up yet, like meteors and
+    // black holes), so they don't cause a stutter the first time they appear mid-fight.
+    renderer.compile(scene, camera);
   }
   $("start-btn").onclick = start;
   $("restart-btn").onclick = start;
