@@ -53,13 +53,13 @@ import(threeSource).then((THREE) => {
   // ---------- Video settings (saved in the browser; they only change how things look, never gameplay) ----------
   const VIDEO_PRESETS = {
     low: { res: 0.67, shadows: "off", blobs: "low", grass: "low", aa: false },
-    medium: { res: 0.85, shadows: "low", blobs: "high", grass: "medium", aa: true },
+    medium: { res: 0.85, shadows: "low", blobs: "medium", grass: "medium", aa: true },
     high: { res: 1, shadows: "high", blobs: "high", grass: "high", aa: true },
   };
   const VIDEO_OPTIONS = {
     res: { name: "Resolution", opts: [[0.5, "50%"], [0.67, "67%"], [0.85, "85%"], [1, "100%"]] },
     shadows: { name: "Shadows", opts: [["off", "Off"], ["low", "Low"], ["high", "High"]] },
-    blobs: { name: "Blob detail", opts: [["low", "Low"], ["high", "High"]] },
+    blobs: { name: "Blob detail", opts: [["low", "Low"], ["medium", "Medium"], ["high", "High"]] },
     grass: { name: "Grass & flowers", opts: [["off", "Off"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]] },
     aa: { name: "Smooth edges", opts: [[false, "Off"], [true, "On"]] },
     fps: { name: "Show FPS", opts: [[false, "Off"], [true, "On"]] },
@@ -763,6 +763,10 @@ uniform float uRadius;`)
   }
   // Small blobs use a coarser net: it looks the same at their size and keeps big swarms cheap.
   const SKIN_FINE = makeSkinTemplate(30, 20), SKIN_COARSE = makeSkinTemplate(18, 12), SKIN_COARSE_R = 30;
+  // Even coarser, only for the "Low" blob detail setting (about a third of the coarse net's points).
+  const SKIN_LOW = makeSkinTemplate(12, 8);
+  SKIN_LOW.eyeC = 0.75; // its points are further apart, so eyes blend from a wider patch (or they'd jump)
+  const SKIN_TEMPLATES = [SKIN_LOW, SKIN_COARSE, SKIN_FINE];
 
   function makeSkin(T) {
     const geo = T.geo.clone();
@@ -931,7 +935,7 @@ uniform float uRadius;`)
   // skin points, giving the surface point and its outward normal. Eyes are stuck on there.
   const _surf = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 1 };
   function skinSurface(S, x, y, z) {
-    const D = S.T.dirs, rho = S.rho, N = S.nrm, n = S.T.n, c = 0.85;
+    const D = S.T.dirs, rho = S.rho, N = S.nrm, n = S.T.n, c = S.T.eyeC || 0.85;
     let w = 0, r = 0, nx = 0, ny = 0, nz = 0;
     for (let i = 0; i < n; i++) {
       const k = i * 3, d = D[k] * x + D[k + 1] * z + D[k + 2] * y;
@@ -966,8 +970,14 @@ uniform float uRadius;`)
     return { group, body, face, eyes, mat, skin };
   }
 
-  // (Low blob detail gives every blob but the player the coarse net.)
-  const skinTemplateFor = (b) => (!b.fineSkin && (b.r < SKIN_COARSE_R || video.blobs === "low") ? SKIN_COARSE : SKIN_FINE);
+  // Blob detail: High gives small blobs the coarse net and big ones the fine net; Medium gives every
+  // blob but the player the coarse net; Low drops small blobs to the extra-coarse net too.
+  function skinTemplateFor(b) {
+    if (b.fineSkin) return SKIN_FINE;
+    const small = b.r < SKIN_COARSE_R;
+    if (video.blobs === "low") return small ? SKIN_LOW : SKIN_COARSE;
+    return small || video.blobs === "medium" ? SKIN_COARSE : SKIN_FINE;
+  }
   // Pick the skin resolution for whichever body this blob mesh is now showing, and start it round.
   function attachSkin(m, b) {
     const T = skinTemplateFor(b);
@@ -982,7 +992,7 @@ uniform float uRadius;`)
   // settle somewhere far away from everything.
   const _restSkins = new Map(), _restJobs = new Map();
   const REST_FRAMES = 240;
-  const restKey = (T, sag) => `${T === SKIN_FINE ? "f" : "c"}${sag}`;
+  const restKey = (T, sag) => `${SKIN_TEMPLATES.indexOf(T)}:${sag}`;
   function restJob(T, sag) {
     const key = restKey(T, sag);
     let J = _restJobs.get(key);
@@ -3021,7 +3031,7 @@ uniform float uRadius;`)
   // mid-fight: doing all 240 settling frames at once was a 20-60 ms hitch.
   (function warmRestSkins() {
     const todo = [];
-    for (const t of Object.values(ENEMIES)) for (const T of [SKIN_COARSE, SKIN_FINE]) {
+    for (const t of Object.values(ENEMIES)) for (const T of [SKIN_COARSE, SKIN_FINE, SKIN_LOW]) {
       const sag = t.sag || 0.66;
       if (!todo.some(([T2, s2]) => T2 === T && s2 === sag)) todo.push([T, sag]);
     }
